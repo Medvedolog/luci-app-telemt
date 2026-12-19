@@ -261,22 +261,24 @@ end
 if http.formvalue("get_fw_status") == "1" then
     local afw = uci_cursor:get("telemt", "general", "auto_fw") or "0"
     local port = tonumber(uci_cursor:get("telemt", "general", "port")) or 8443
-    local cmd = string.format(
-        "/bin/sh -c \"iptables-save 2>/dev/null | grep -qiE 'Allow-Telemt-Magic|dport.*%d.*accept' || nft list ruleset 2>/dev/null | grep -qiE 'Allow-Telemt-Magic|dport.*%d.*accept'\"",
-        port, port)
-    local is_physically_open = (sys.call(cmd) == 0)
-    local procd_check = sys.exec("ubus call service list '{\"name\":\"telemt\"}' 2>/dev/null")
-    local is_procd_open = (procd_check and procd_check:match("Allow%-Telemt%-Magic") ~= nil)
-
-    local pid = get_proxy_pid()
-    local is_running = (pid ~= "")
-
-    local status_msg, tip_msg = "<span style='color:red; font-weight:bold'>CLOSED</span>", "(Port not found in rules)"
-    if is_physically_open then
-        status_msg = "<span style='color:green; font-weight:bold'>OPEN (OK)</span>"; tip_msg = (afw == "0") and
-            "(Auto-FW off, but port is open)" or ""
-    elseif is_procd_open and is_running then
-        status_msg = "<span style='color:green; font-weight:bold'>OPEN (OK)</span>"; tip_msg = "(Visible via ubus API)"
+    -- Only report the managed rule. A matching user ACCEPT or procd intent
+    -- alone does not establish WAN reachability.
+    local rules = sys.exec("nft -n list chain inet fw4 input_wan 2>/dev/null && echo __OK__") or ""
+    local is_running = get_proxy_pid() ~= ""
+    local status_msg, tip_msg = "UNKNOWN", "(Cannot inspect fw4 input_wan)"
+    if rules:match("__OK__%s*$") then
+        local found = false
+        for line in rules:gmatch("[^\n]+") do
+            -- fw4 may replace the procd name with its service/instance label.
+            if (line:find('comment "!fw4: Allow-Telemt-Magic"', 1, true)
+                or line:match('comment "!fw4: ubus:telemt%[instance%d+%] rule %d+"'))
+                and line:match("tcp%s+dport%s+" .. tostring(port) .. "%s+.*accept") then
+                found = true
+                break
+            end
+        end
+        status_msg = found and "WAN auto-rule present" or "WAN auto-rule absent"
+        tip_msg = found ~= (afw == "1") and "(Differs from configuration)" or "(Other rules may apply)"
     end
 
     if not is_running then
@@ -685,7 +687,10 @@ local afw = s:taboption("general", Flag, "auto_fw",
     "Auto-open Port (Magic)" ..
     tip(
         "Uses procd API to open port in RAM. Rule will not appear in Firewall menu. Closes automatically if proxy stops."))
-afw.default = "0"; afw.description =
+afw.default = "0"
+afw.rmempty = false
+afw.optional = false
+afw.description =
 "<div style='margin-top:5px; padding:8px; background:rgba(128,128,128,0.1); border-left:3px solid #00a000; font-size:0.9em;'><b>Current Status:</b> <span id='fw_status_span' style='color:#888; font-style:italic;'>Checking...</span></div>"
 
 local ll = s:taboption("general", ListValue, "log_level", "Log Level" .. tip("Verbosity of telemt daemon log output.")); ll
@@ -2317,7 +2322,7 @@ function copyLogContent(btn) {
     } else { fallbackCopy(logText, btn); }
 }
 
-function updateFWStatus() { if (!document.getElementById('cbi-telemt-general')) return; var fwSpan = document.getElementById('fw_status_span'); if (!fwSpan) return; fetch(lu_current_url.split('#')[0] + (lu_current_url.indexOf('?') > -1 ? '&' : '?') + 'get_fw_status=1&_t=' + Date.now()).then(r => r.text()).then(txt => { txt = cleanResponse(txt); if(txt.indexOf('OPEN') > -1 || txt.indexOf('CLOSED') > -1 || txt.indexOf('STOPPED') > -1) fwSpan.innerHTML = txt; }).catch(()=>{}); }
+function updateFWStatus() { if (!document.getElementById('cbi-telemt-general')) return; var fwSpan = document.getElementById('fw_status_span'); if (!fwSpan) return; fetch(lu_current_url.split('#')[0] + (lu_current_url.indexOf('?') > -1 ? '&' : '?') + 'get_fw_status=1&_t=' + Date.now()).then(r => r.text()).then(txt => { txt = cleanResponse(txt); if(txt.indexOf('WAN auto-rule') > -1 || txt.indexOf('UNKNOWN') > -1 || txt.indexOf('STOPPED') > -1) fwSpan.innerHTML = txt; }).catch(()=>{}); }
 
 function closeModals() { document.querySelectorAll('.qr-modal-overlay').forEach(function(m) { m.classList.remove('active'); }); document.body.classList.remove('qr-modal-open'); }
 function showQRModal(link) { if (!link || link.indexOf('Error') === 0) return; var overlay = document.getElementById('qr-modal'); if (!overlay) { overlay = document.createElement('div'); overlay.id = 'qr-modal'; overlay.className = 'qr-modal-overlay'; var content = document.createElement('div'); content.className = 'custom-modal-content'; var body = document.createElement('div'); body.id = 'qr-modal-body'; content.appendChild(body); var clsBtn = document.createElement('button'); clsBtn.className = 'cbi-button cbi-button-reset'; clsBtn.style.cssText = 'margin-top:15px; width:100%;'; clsBtn.innerText = 'Close'; clsBtn.addEventListener('click', closeModals); content.appendChild(clsBtn); overlay.appendChild(content); document.body.appendChild(overlay); overlay.addEventListener('click', function(e) { if (e.target === overlay) closeModals(); }); } var body = document.getElementById('qr-modal-body'); body.innerHTML = 'Generating...'; overlay.classList.add('active'); document.body.classList.add('qr-modal-open'); fetch(lu_current_url.split('#')[0] + (lu_current_url.indexOf('?') > -1 ? '&' : '?') + 'get_qr=1&link=' + encodeURIComponent(link) + '&_t=' + Date.now()).then(r => r.text()).then(txt => { txt = cleanResponse(txt); if (txt.indexOf('error: qrencode_missing') > -1) body.innerHTML = '<div style="color:#d9534f; font-weight:bold; margin-bottom:10px;">Install qrencode</div>'; else if (txt.indexOf('error: invalid_link') > -1) body.innerHTML = '<div style="color:#d9534f; font-weight:bold;">Invalid Link Format</div>'; else { var svgMatch = txt.match(/<svg[\s\S]*?<\/svg>/i); body.innerHTML = svgMatch ? svgMatch[0] : 'Error'; } }).catch(() => { body.innerHTML = 'Connection error.'; }); }

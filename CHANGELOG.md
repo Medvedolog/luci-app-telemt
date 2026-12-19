@@ -2,6 +2,13 @@
 
 Версия пакета / package version: `X.Y.Z-rN` (`X.Y.Z` — версия LuCI-приложения, совпадает с версией ядра `telemt`, которое оно поддерживает; `rN` — ревизия упаковки).
 
+## 3.5.16-r2 — TEST BUILD / стенд (#44)
+
+- Установите вместе telemt и luci-app-telemt r2. Ядро Telemt 3.5.16 без изменений.
+- Если в UCI отсутствовал telemt.general.auto_fw, при обновлении исчезнет автоматическое разрешение WAN. Явные 0 и 1 сохраняются. Для открытия включите Auto-open Port (Magic) и примените настройки.
+- При изменении правила возможен краткий перезапуск Telemt. Пользовательские правила остаются в силе и могут по-прежнему разрешать доступ.
+- Missing auto_fw now disables the managed WAN rule on upgrade. Explicit 0/1 values are preserved. Applying a change may restart Telemt. Independent firewall rules remain effective.
+
 ## Unreleased
 
 **RU**
