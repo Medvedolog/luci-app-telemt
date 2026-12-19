@@ -1,6 +1,6 @@
 -- -- ==============================================================================
 -- Telemt CBI Model (Configuration Binding Interface)
--- Version: 3.5.8-r1 WEB alpha
+-- Version: 3.5.16-r3 TEST
 -- Changes from 3.3.31:
 --   - metrics_listen_addr / api_listen_addr (external metrics/API bind, default loopback)
 --   - client_mss (3.4.18) global TCP MSS clamp in [server]
@@ -99,7 +99,7 @@ local safe_url = current_url:gsub('"', '\\"'):gsub('<', '&lt;'):gsub('>', '&gt;'
 local qs_char = current_url:find("?", 1, true) and "&" or "?"
 
 local function tip(txt) return string.format([[<span class="telemt-tip" title="%s">(?)</span>]], txt:gsub('"', '&quot;')) end
-local is_ajax = (http.getenv("REQUEST_METHOD") == "POST" or http.formvalue("get_metrics") or http.formvalue("get_fw_status") or http.formvalue("get_scanners") or http.formvalue("get_log") or http.formvalue("get_wan_ip") or http.formvalue("get_qr") or http.formvalue("telemt_action") or http.formvalue("bot_action") or http.formvalue("get_bot_status"))
+local is_ajax = (http.formvalue("get_dc_probe") or http.getenv("REQUEST_METHOD") == "POST" or http.formvalue("get_metrics") or http.formvalue("get_fw_status") or http.formvalue("get_scanners") or http.formvalue("get_log") or http.formvalue("get_wan_ip") or http.formvalue("get_qr") or http.formvalue("telemt_action") or http.formvalue("bot_action") or http.formvalue("get_bot_status"))
 
 -- ==============================================================================
 -- AJAX DISPATCHER
@@ -187,43 +187,22 @@ if http.formvalue("get_bot_status") == "1" then
     http.prepare_content("application/json"); pcall(function() http.write(status_json) end); end_ajax(); return
 end
 
--- Direct on-router DC reachability probe.
--- Independent of the core's metrics: opens a real TCP connection from the
--- router to each Telegram DC IP:443 and reports which are reachable. This is
--- the ground truth the metrics API can't give — the core may report an
--- upstream "healthy" while DCs are actually unreachable through it.
-if http.formvalue("get_dc_probe") == "1" then
-    if not has_cmd("nc") then
-        http.prepare_content("application/json")
-        pcall(function() http.write('{"ok":false,"error":"nc_missing"}') end); end_ajax(); return
-    end
-    -- Canonical Telegram DC IPv4 endpoints (DC1..DC5).
-    local dcs = {
-        ["1"] = "149.154.175.50",
-        ["2"] = "149.154.167.51",
-        ["3"] = "149.154.175.100",
-        ["4"] = "149.154.167.91",
-        ["5"] = "149.154.171.5",
-    }
-    -- One TCP connect per DC, 3s timeout, via busybox nc. Returns "ok"/"fail".
-    -- nc -w applies a connect+io timeout; -z would be ideal but busybox nc
-    -- lacks it, so we connect and immediately close stdin via </dev/null.
-    local function probe(ip)
-        local cmd = string.format(
-            "nc -w 3 %q 443 </dev/null >/dev/null 2>&1 && echo ok || echo fail", ip)
-        local r = (sys.exec(cmd) or ""):gsub("%s+", "")
-        return r == "ok"
-    end
-    local parts = {}
-    local reachable = 0
-    for _, n in ipairs({"1","2","3","4","5"}) do
-        local ok = probe(dcs[n])
-        if ok then reachable = reachable + 1 end
-        parts[#parts+1] = '"' .. n .. '":' .. (ok and "true" or "false")
-    end
-    local json = '{"ok":true,"reachable":' .. reachable ..
-        ',"total":5,"dc":{' .. table.concat(parts, ",") .. '}}'
-    http.prepare_content("application/json"); pcall(function() http.write(json) end); end_ajax(); return
+if http.formvalue("get_dc_probe") then
+    local mode = http.formvalue("get_dc_probe")
+    local ok, response = pcall(function()
+        local dc = require("luci.model.telemt_dc")
+        local device
+        if mode ~= "system" and mode ~= "1" then
+            local devices = dc.wans(uci_cursor)
+            if mode == "routes" then return {ok=true,devices=devices} end
+            device = devices[mode:match("^wan:(.+)$") or ""]
+            if not device then return {ok=false} end
+        end
+        return {ok=true,dc=dc.run(device)}
+    end)
+    http.prepare_content("application/json")
+    http.write(require("luci.jsonc").stringify(ok and response or {ok=false}))
+    end_ajax(); return
 end
 
 if is_post and http.formvalue("auto_pause_user") then
@@ -278,7 +257,16 @@ if http.formvalue("get_fw_status") == "1" then
             end
         end
         status_msg = found and "WAN auto-rule present" or "WAN auto-rule absent"
-        tip_msg = found ~= (afw == "1") and "(Differs from configuration)" or "(Other rules may apply)"
+        local function cfg(k, fallback) return uci_cursor:get("telemt","general",k) or fallback end
+        local v4 = cfg("listen_ipv4","1") == "1"
+        local v6 = cfg("listen_ipv6","0") == "1"
+        local local_only = (not v4 or cfg("listen_ipv4_addr","0.0.0.0"):match("^127%."))
+            and (not v6 or cfg("listen_ipv6_addr","::") == "::1")
+        if local_only and not found then
+            tip_msg = "(Loopback only)"
+        else
+            tip_msg = found ~= (afw == "1" and not local_only) and "(Differs from configuration)" or "(Other rules may apply)"
+        end
     end
 
     if not is_running then
@@ -541,7 +529,7 @@ if bin_path ~= "" then
 end
 
 m = Map("telemt", "Telegram Proxy (MTProto)",
-    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.8-r1 WEB alpha</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
+    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.16-r3 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
 m.on_commit = function(self)
     sys.call(
         "logger -t telemt 'WebUI: Config saved. Dumping stats before procd reload...'; /etc/init.d/telemt run_save_stats 2>/dev/null")
@@ -686,7 +674,7 @@ pp.datatype = "port"; pp.placeholder = "same as MTProxy Port"
 local afw = s:taboption("general", Flag, "auto_fw",
     "Auto-open Port (Magic)" ..
     tip(
-        "Uses procd API to open port in RAM. Rule will not appear in Firewall menu. Closes automatically if proxy stops."))
+        "No WAN rule for loopback-only listeners. Uses procd API to open port in RAM. Rule will not appear in Firewall menu. Closes automatically if proxy stops."))
 afw.default = "0"
 afw.rmempty = false
 afw.optional = false
@@ -780,10 +768,50 @@ end
 
 local hnet = s:taboption("advanced", DummyValue, "_head_net"); hnet.rawhtml = true; hnet.default =
 "<h3>Network Listeners</h3>"
-s:taboption("advanced", Flag, "listen_ipv4", "Enable IPv4 Listener" .. tip("Listen for incoming IPv4 connections on 0.0.0.0")).default =
-"1"
-s:taboption("advanced", Flag, "listen_ipv6", "Enable IPv6 Listener (::)" .. tip("Listen for incoming IPv6 connections on ::")).default =
-"0"
+do
+    local function flag(key, title, default)
+        local o = s:taboption("advanced", Flag, key, title)
+        o.default, o.rmempty, o.optional = default, false, false
+        return o
+    end
+    local function address(family, default)
+        local o = s:taboption("advanced", Value, "listen_ipv"..family.."_addr", "IPv"..family.." Listen Address")
+        o.default, o.rmempty = default, false
+        return o
+    end
+    local v4 = flag("listen_ipv4", "Enable IPv4 Listener", "1")
+    local a4 = address("4","0.0.0.0")
+    local pp4 = flag("proxy_protocol_ipv4", "Require PROXY Protocol on IPv4", "0")
+    local v6 = flag("listen_ipv6", "Enable IPv6 Listener", "0")
+    local a6 = address("6","::")
+    local pp6 = flag("proxy_protocol_ipv6", "Require PROXY Protocol on IPv6", "0")
+    local trust = s:taboption("advanced", DynamicList, "proxy_protocol_trusted_cidrs",
+        "Trusted reverse proxies (IP or CIDR)", "Only add addresses of your reverse proxies. Required per enabled PROXY family. WEB is independent.")
+    trust.placeholder = "127.0.0.1/32"
+    local timeout = s:taboption("advanced", Value, "proxy_protocol_header_timeout_ms", "PROXY header timeout (ms)")
+    timeout.default, timeout.rmempty, timeout.datatype = "1000",false,"range(1,60000)"
+    -- Validate the submitted values together before committing UCI.
+    function v4.validate(self, value, section)
+        local function checked(o) return o:formvalue(section) and "1" or "0" end
+        local list = trust:formvalue(section) or {}
+        local args = {value, a4:formvalue(section) or "", checked(pp4),
+            checked(v6), a6:formvalue(section) or "", checked(pp6),
+            table.concat(list," "), timeout:formvalue(section) or ""}
+        for i,arg in ipairs(args) do
+            if type(arg) ~= "string" or arg:find("[^0-9A-Fa-f:./ ]") then
+                return nil, "Invalid listener or trusted address"
+            end
+            args[i] = "'" .. arg .. "'"
+        end
+        local cmd = "ucode /usr/libexec/telemt-listeners.uc " .. table.concat(args," ") ..
+            [=[ "$(ip addr show | awk '($1=="inet" || $1=="inet6") && !/tentative|dadfailed/ {split($2,a,"/"); print a[1]}')" 2>/dev/null]=]
+        if not sys.exec(cmd):match("^[01] ") then
+            return nil, "Check local listener IPs, trusted proxy networks and timeout. Requires Core 3.5.16-r3."
+        end
+        return value
+    end
+end
+
 local pref_ip = s:taboption("advanced", ListValue, "prefer_ip",
     "Preferred IP Protocol" .. tip("Which protocol to prefer when connecting to Telegram DC.")); pref_ip:value("4",
     "IPv4"); pref_ip:value("6", "IPv6"); pref_ip.default = "4"
@@ -1094,6 +1122,13 @@ diag.default = [[
             <div style="flex:1 1 300px; background:rgba(128,128,128,0.03); border:1px solid rgba(128,128,128,0.2); border-radius:6px; padding:15px; box-sizing:border-box;">
                 <h4 id="diag_dcs_title" style="margin-top:0; color:#0069d6; border-bottom:1px dashed #ccc; padding-bottom:5px;">Datacenters</h4>
                 <div id="diag_dcs" style="max-height:250px; overflow-y:auto; overflow-x:hidden;">Loading...</div>
+                <div style="padding-top:8px">
+                    <select id="dc_route"><option value="">TCP по системному маршруту</option></select>
+                    <input type="button" id="btn_dc_probe" value="Проверить DC" class="cbi-button cbi-button-action" onclick="telemtProbeDCs()" />
+                    <small id="dc_route_note"></small>
+                    <div id="dc_probe_result" style="white-space:pre-line" aria-live="polite"></div>
+                    <small>Только TCP/443. Привязка к WAN не исключает перехват трафика. Прямой доступ и MTProto не проверяются.</small>
+                </div>
             </div>
         </div>
     </div>
@@ -1332,38 +1367,40 @@ var is_owrt25 = ]] .. is_owrt25_lua .. [[;
 function logAction(msg, data) { console.log("[Telemt UI] " + msg); }
 function escHTML(s) { return String(s).replace(/[&<>'"]/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 
-// On-router DC reachability probe. Calls the server-side ?get_dc_probe action,
-// which TCP-connects from the router to each Telegram DC — ground truth that
-// the metrics API can't provide (core may call an upstream healthy while DCs
-// are unreachable through it).
-function telemtProbeDCs() {
-    var btn = document.getElementById('btn_dc_probe');
-    var out = document.getElementById('dc_probe_result');
-    if (!out) return;
-    if (btn) { btn.disabled = true; btn.value = 'Probing\u2026'; }
-    out.innerHTML = '<span style="opacity:0.7;">Connecting to DC1\u2013DC5 from the router\u2026</span>';
-    var base = lu_current_url.split('#')[0];
-    var sep = base.indexOf('?') >= 0 ? '&' : '?';
-    fetch(base + sep + 'get_dc_probe=1', { method: 'GET' })
-        .then(function(r){ return r.json(); })
-        .then(function(j){
-            if (j && j.ok === false && j.error === 'nc_missing') {
-                out.innerHTML = '<span style="color:#d9534f;">netcat (nc) not available on this router \u2014 cannot probe.</span>'; return;
-            }
-            if (!j || !j.ok) { out.innerHTML = '<span style="color:#d9534f;">Probe failed.</span>'; return; }
-            var cells = [];
-            for (var n=1; n<=5; n++) {
-                var ok = j.dc && j.dc[String(n)];
-                cells.push('<span style="color:' + (ok ? '#00a000' : '#d9534f') + ';">DC' + n + ':' + (ok ? '\u2713' : '\u2717') + '</span>');
-            }
-            var verdict = (j.reachable === 0)
-                ? '<span style="color:#d9534f; font-weight:bold;">No DC reachable directly from router</span>'
-                : '<b>' + j.reachable + '/' + j.total + ' DC reachable</b> from router (direct TCP)';
-            out.innerHTML = verdict + '<br>' + cells.join(' &nbsp; ');
-        })
-        .catch(function(){ out.innerHTML = '<span style="color:#d9534f;">Probe error.</span>'; })
-        .then(function(){ if (btn) { btn.disabled = false; btn.value = 'Probe DCs from router'; } });
+function dcRequest(query, ms) {
+    var controller = new AbortController();
+    var timer = setTimeout(function(){ controller.abort(); }, ms);
+    var url = new URL(lu_current_url, location.href);
+    url.searchParams.set('get_dc_probe',query);
+    return fetch(url, {signal:controller.signal, cache:'no-store'})
+        .then(function(r){return r.json();})
+        .finally(function(){clearTimeout(timer);});
 }
+function loadDcRoutes() {
+    var select = document.getElementById('dc_route');
+    if (!select) return;
+    dcRequest('routes',3000).then(function(r){
+        if (!r.ok) throw Error();
+        Object.keys(r.devices || {}).sort().forEach(function(name){
+            select.add(new Option('TCP через WAN '+name+' ('+r.devices[name]+')','wan:'+name));
+        });
+    }).catch(function(){ document.getElementById('dc_route_note').textContent='Список WAN недоступен'; });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',loadDcRoutes);
+else loadDcRoutes();
+function telemtProbeDCs() {
+    var btn=document.getElementById('btn_dc_probe'), select=document.getElementById('dc_route');
+    var out=document.getElementById('dc_probe_result'), mode=select.options[select.selectedIndex].text;
+    btn.disabled=select.disabled=true;
+    out.textContent='Проверка…';
+    var labels={connected:'соединение установлено',refused:'отказ',timeout:'таймаут',error:'ошибка проверки'};
+    dcRequest(select.value || 'system',5500).then(function(r){
+        if (!r.ok || !r.dc || r.dc.length !== 5) throw Error();
+        out.textContent=mode+'\n'+r.dc.map(function(v,i){return 'DC'+(i+1)+' — '+(labels[v] || labels.error);}).join('\n');
+    }).catch(function(){out.textContent='Ошибка проверки или превышен срок запроса';})
+      .finally(function(){btn.disabled=select.disabled=false;});
+}
+
 function formatMB(bytes) { if(!bytes || bytes === 0) return '0.00 MB'; var mb = bytes / 1048576; if (mb >= 1024) return (mb / 1024).toFixed(2) + ' GB'; return mb.toFixed(2) + ' MB'; }
 function formatUptime(secs) { if(!secs) return '0s'; var d = Math.floor(secs/86400), h = Math.floor((secs%86400)/3600), m = Math.floor((secs%3600)/60), s = Math.floor(secs%60); var str = ""; if(d>0) str += d+"d "; if(h>0 || d>0) str += h+"h "; str += m+"m "+s+"s"; return str; }
 
@@ -1798,12 +1835,6 @@ function renderHealthGrid(apiData, promText, upData, upqData) {
             if (uciMpEnabled) {
                 pathParts.push('<span style="color:#d35400;">ME is configured but not ready. Traffic uses Direct-DC as fallback.</span>');
             }
-            pathParts.push('<div style="margin-top:8px; padding-top:8px; border-top:1px dashed rgba(128,128,128,0.3);">' +
-                '<input type="button" id="btn_dc_probe" value="Probe DCs from router" ' +
-                'class="cbi-button cbi-button-action" style="font-size:0.85em;" ' +
-                'onclick="telemtProbeDCs()" />' +
-                '<div id="dc_probe_result" style="margin-top:6px; font-size:0.9em; opacity:0.85;"></div>' +
-                '</div>');
             dDc.innerHTML = '<div style="color:inherit; padding:10px; line-height:1.8;">' + pathParts.join('<br>') + '</div>';
         }
     }

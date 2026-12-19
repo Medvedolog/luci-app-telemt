@@ -21,6 +21,7 @@ cat "$work/control/control"
 for f in \
     ./usr/lib/lua/luci/controller/telemt.lua \
     ./usr/lib/lua/luci/model/cbi/telemt.lua \
+    ./usr/lib/lua/luci/model/telemt_dc.lua \
     ./usr/lib/lua/luci/model/cbi/telemt_legacy.lua \
     ./usr/lib/lua/luci/model/cbi/telemt_memory_budget.lua \
     ./usr/lib/lua/luci/model/cbi/telemt_users_web.lua \
