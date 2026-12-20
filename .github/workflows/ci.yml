@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, telemt-3.5.6-web, hotfix/wan-44-r2, test/telemt-3.5.16-r3]
+    branches: [main, telemt-3.5.6-web, hotfix/wan-44-r2, test/telemt-3.5.16-r3, test/telemt-3.5.16-r4]
     tags: ['[0-9]*', 'v[0-9]*']
   pull_request:
   workflow_dispatch:

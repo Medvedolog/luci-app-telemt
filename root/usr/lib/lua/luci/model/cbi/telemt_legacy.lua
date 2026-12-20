@@ -1,6 +1,6 @@
 -- -- ==============================================================================
 -- Telemt CBI Model (Configuration Binding Interface)
--- Version: 3.5.16-r3 TEST
+-- Version: 3.5.16-r4 TEST
 -- Changes from 3.3.31:
 --   - metrics_listen_addr / api_listen_addr (external metrics/API bind, default loopback)
 --   - client_mss (3.4.18) global TCP MSS clamp in [server]
@@ -238,7 +238,6 @@ if is_post and http.formvalue("export_config") == "1" then
 end
 
 if http.formvalue("get_fw_status") == "1" then
-    local afw = uci_cursor:get("telemt", "general", "auto_fw") or "0"
     local port = tonumber(uci_cursor:get("telemt", "general", "port")) or 8443
     -- Only report the managed rule. A matching user ACCEPT or procd intent
     -- alone does not establish WAN reachability.
@@ -256,17 +255,8 @@ if http.formvalue("get_fw_status") == "1" then
                 break
             end
         end
-        status_msg = found and "WAN auto-rule present" or "WAN auto-rule absent"
         local function cfg(k, fallback) return uci_cursor:get("telemt","general",k) or fallback end
-        local v4 = cfg("listen_ipv4","1") == "1"
-        local v6 = cfg("listen_ipv6","0") == "1"
-        local local_only = (not v4 or cfg("listen_ipv4_addr","0.0.0.0"):match("^127%."))
-            and (not v6 or cfg("listen_ipv6_addr","::") == "::1")
-        if local_only and not found then
-            tip_msg = "(Loopback only)"
-        else
-            tip_msg = found ~= (afw == "1" and not local_only) and "(Differs from configuration)" or "(Other rules may apply)"
-        end
+        status_msg, tip_msg = require("luci.model.telemt_listeners").wan(cfg, found, is_running)
     end
 
     if not is_running then
@@ -529,7 +519,7 @@ if bin_path ~= "" then
 end
 
 m = Map("telemt", "Telegram Proxy (MTProto)",
-    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.16-r3 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
+    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.16-r4 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
 m.on_commit = function(self)
     sys.call(
         "logger -t telemt 'WebUI: Config saved. Dumping stats before procd reload...'; /etc/init.d/telemt run_save_stats 2>/dev/null")
@@ -797,17 +787,8 @@ do
         local args = {value, a4:formvalue(section) or "", checked(pp4),
             checked(v6), a6:formvalue(section) or "", checked(pp6),
             table.concat(list," "), timeout:formvalue(section) or ""}
-        for i,arg in ipairs(args) do
-            if type(arg) ~= "string" or arg:find("[^0-9A-Fa-f:./ ]") then
-                return nil, "Invalid listener or trusted address"
-            end
-            args[i] = "'" .. arg .. "'"
-        end
-        local cmd = "ucode /usr/libexec/telemt-listeners.uc " .. table.concat(args," ") ..
-            [=[ "$(ip addr show | awk '($1=="inet" || $1=="inet6") && !/tentative|dadfailed/ {split($2,a,"/"); print a[1]}')" 2>/dev/null]=]
-        if not sys.exec(cmd):match("^[01] ") then
-            return nil, "Check local listener IPs, trusted proxy networks and timeout. Requires Core 3.5.16-r3."
-        end
+        local ok, reason = require("luci.model.telemt_listeners").validate(sys.exec, args)
+        if not ok then return nil, reason end
         return value
     end
 end
