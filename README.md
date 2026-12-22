@@ -3,9 +3,10 @@
 <br>
 
 <blockquote>
-<p><b>🧪 Актуальный тестовый выпуск / Latest test release: Telemt 3.5.16 RC1 (<code>3.5.16-r1</code>)</b></p>
-<p>Подписанные <b>IPK для OpenWrt 24.10</b> и <b>APK для OpenWrt 25.12</b>: <a href="https://github.com/Medvedolog/telemt_owrt/releases/tag/3.5.16-rc1">Core</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/releases/tag/3.5.16-rc1">LuCI</a>. <b>GitHub Latest — тестовый RC1, не стабильная версия.</b> Обновлён upstream-движок (ME, WEB, SOCKS и relay); UCI остаётся источником конфигурации, расширенные WEB-функции не включаются по умолчанию. Перед установкой сохраните <code>/etc/config/telemt</code> и возможность отката. Проверяйте Direct/ME/WEB, полный restart, WAN/DNS recovery, CPU/RAM и сохранность пользователей/квот на реальных роутерах.</p>
-<p><small>RC1 is tagged Latest for easy access, but remains an experimental test build pending real-router acceptance. Configuration: UCI → generated TOML → procd. <a href="https://github.com/Medvedolog/luci-app-telemt/issues/29">Отчёты тестеров / Test reports</a> (без секретов). История изменений: <a href="https://github.com/Medvedolog/telemt_owrt/releases">Core Releases</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/releases">LuCI Releases</a>.</small></p>
+<p><b>Telemt 3.5.16-r4: парный пререлиз / paired pre-release</b> · <a href="https://github.com/Medvedolog/telemt_owrt/releases/tag/telemt-3.5.16-r4">Core</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/releases/tag/telemt-3.5.16-r4">LuCI</a>.</p>
+<p>Только APK без релизной подписи, Core для <code>aarch64_cortex-a53</code>; сверяйте SHA-256 по приложенным <code>SHA256SUMS</code>. Ставьте одинаковую ревизию Core и LuCI. Комплект проверен на Redmi AX6000 с OpenWrt 25.12.6 за HAProxy: применение без изменений, горячее управление пользователями и правила WAN (<a href="https://github.com/Medvedolog/luci-app-telemt/issues/46#issuecomment-7937622789">отчёт</a>). IPK и Core для других архитектур в r4 отсутствуют; долгий прогон не проводился. В LuCI сохранена надпись <code>TEST</code> из проверенного пакета.</p>
+<p><b>Подписанный тестовый RC1 / signed test RC1</b> (<code>3.5.16-r1</code>): <a href="https://github.com/Medvedolog/telemt_owrt/releases/tag/3.5.16-rc1">Core</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/releases/tag/3.5.16-rc1">LuCI</a>. Отдельный выпуск: IPK для OpenWrt 24.10 и APK для 25.12. Пометка GitHub Latest не делает RC1 стабильным. Перед установкой сохраните <code>/etc/config/telemt</code> и подготовьте откат.</p>
+<p><small>r4 is an unsigned APK-only pair, field-tested on the AX6000 setup above; no IPK or other Core architectures. Signed packages for 24.10 and 25.12 remain available in RC1. Configuration: UCI → generated TOML → procd.</small></p>
 </blockquote>
 
 <table width="100%">
@@ -33,7 +34,7 @@
       <ul><li><b>Сеть:</b> Белый уличный статический или динамический IP адрес
         <li><b>ОС:</b> Подписанные пакеты RC1: OpenWrt 24.10 (IPK) и 25.12 (APK)</li>
         <li><b>Зависимости:</b> <code>luci-base</code>, <code>luci-compat</code>, <code>ca-bundle</code>, <code>qrencode</code>, <code>curl</code> (для QR-кодов)</li>
-        <li><b>Движок:</b> бинарный файл <code>telemt</code> <b>версии 3.5.16 (RC1)</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Скачать telemt ядро</a>).</li>
+        <li><b>Движок:</b> бинарный файл <code>telemt</code> <b>версии 3.5.16</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Скачать telemt ядро</a>).</li>
       </ul>
       <b>Ключевые возможности:</b>
       <ul>
@@ -68,7 +69,7 @@
       <ul>
         <li><b>OS:</b> Signed RC1 packages: OpenWrt 24.10 (IPK) and 25.12 (APK)</li>
         <li><b>Dependencies:</b> <code>luci-base</code>, <code>luci-compat</code>, <code>ca-bundle</code>, <code>qrencode</code>, <code>curl</code> (for QR generation)</li>
-        <li><b>Engine:</b> <code>telemt</code> binary <b>version 3.5.16 (RC1)</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Download core</a>).</li>
+        <li><b>Engine:</b> <code>telemt</code> binary <b>version 3.5.16</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Download core</a>).</li>
       </ul>
       <b>Key Features:</b>
       <ul>
@@ -93,13 +94,22 @@
 
 В связи с переходом на микросервисную архитектуру, сначала необходимо установить ядро (`telemt_owrt`), а затем данный веб-интерфейс (`luci-app-telemt`).
 
-**Для OpenWrt 24.10 (через opkg):**
+**Пререлиз 3.5.16-r4 для OpenWrt 25.12.6 (Redmi AX6000 / aarch64_cortex-a53):** скачайте [Core](https://github.com/Medvedolog/telemt_owrt/releases/tag/telemt-3.5.16-r4) и [LuCI](https://github.com/Medvedolog/luci-app-telemt/releases/tag/telemt-3.5.16-r4), сверив `SHA256SUMS` каждого релиза. Сначала установите Core, затем LuCI. `--allow-untrusted` применяйте только к этим проверенным локальным APK.
+
+```sh
+apk add --allow-untrusted ./telemt-3.5.16-r4.apk
+apk add --allow-untrusted ./luci-app-telemt-3.5.16-r4.apk
+```
+
+Для RC1 сначала установите [Core RC1](https://github.com/Medvedolog/telemt_owrt/releases/tag/3.5.16-rc1) под свою архитектуру. Ниже команды для LuCI RC1.
+
+**RC1 для OpenWrt 24.10 (через opkg):**
 ```bash
 opkg update
 opkg install ./luci-app-telemt_3.5.16-r1_all.ipk
 ```
 
-**Для OpenWrt 25.12 (через apk):**
+**RC1 для OpenWrt 25.12 (через apk):**
 ```bash
 apk update
 apk add --allow-untrusted ./luci-app-telemt-3.5.16-r1.apk
