@@ -14,19 +14,31 @@ jobs:
   sources:
     name: Sources parse
     runs-on: ubuntu-latest
+    outputs:
+      reuse: ${{ steps.base.outputs.reuse }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Install Lua 5.1 and jq
         run: |
           sudo apt-get update
           sudo apt-get install -y lua5.1 jq
+      - name: Identify matrix-only update on top of the published test build
+        id: base
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/telemt-3.5.17-r1'
+        run: |
+          if git merge-base --is-ancestor e4a1aa10ae6a7f02ff1cbc79caf679719d8d0202 HEAD &&
+             git diff --quiet e4a1aa10ae6a7f02ff1cbc79caf679719d8d0202 HEAD -- . ':!owfeed.lock' ':!RELEASING.md' ':!.github/workflows/ci.yml'; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          fi
       - run: sh tools/check-sources.sh
 
   build:
     name: Build native OpenWrt packages
     needs: sources
+    if: needs.sources.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,17 +68,38 @@ jobs:
 
   verify:
     name: Install on real OpenWrt userspace
-    needs: build
+    needs: [sources, build]
+    if: >-
+      !cancelled() && needs.sources.result == 'success' &&
+      (needs.build.result == 'success' || needs.sources.outputs.reuse == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/download-artifact@v4
+        if: needs.sources.outputs.reuse != 'true'
         with:
           name: owfeed-packages
           path: dist/
 
+      - uses: owfeed/owfeed/setup@v0.5.1
+        if: needs.sources.outputs.reuse == 'true'
+        with:
+          version: v0.5.1
+      - name: Verify the signed 3.5.17-r1 packages before installation
+        if: needs.sources.outputs.reuse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download telemt-3.5.17-r1 --dir assets
+          for pkg in assets/*.apk assets/*.ipk; do
+            owfeed verify-artifact --key keys/telemt-luci-release.pub --signature "$pkg.sig" "$pkg"
+          done
+          mkdir -p dist/noarch dist/all
+          cp assets/*.apk dist/noarch/
+          cp assets/*.ipk dist/all/
       - uses: owfeed/owlab/setup@v0.6.5
         with:
           version: v0.6.5
@@ -75,11 +108,12 @@ jobs:
         uses: owfeed/owlab/action@v0.6.5
         with:
           version: v0.6.5
-          releases: "25.12.5"
+          releases: "25.12.7"
           install: dist/noarch/luci-app-telemt-*.apk
           assert: |
             package luci-app-telemt
             file /usr/lib/lua/luci/controller/telemt.lua
+            file /usr/lib/lua/luci/model/telemt_state.lua
             file /usr/lib/lua/luci/model/cbi/telemt.lua
             file /usr/lib/lua/luci/model/cbi/telemt_web.lua
             file /usr/share/luci/menu.d/luci-app-telemt.json
@@ -95,6 +129,7 @@ jobs:
           assert: |
             package luci-app-telemt
             file /usr/lib/lua/luci/controller/telemt.lua
+            file /usr/lib/lua/luci/model/telemt_state.lua
             file /usr/lib/lua/luci/model/cbi/telemt.lua
             file /usr/lib/lua/luci/model/cbi/telemt_web.lua
             file /usr/share/luci/menu.d/luci-app-telemt.json
@@ -142,64 +177,3 @@ jobs:
     uses: ./.github/workflows/bundle-core.yml
     with:
       tag: ${{ github.ref_name }}
-
-  publish-test:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/test/telemt-3.5.17-r1'
-    needs: [build, verify]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      RC_TAG: telemt-3.5.17-r1
-      RC_SHA: ${{ github.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: owfeed-packages
-          path: dist/
-      - run: test "$(cat dist/VERSION)" = '3.5.17-r1'
-      - uses: owfeed/owfeed/setup@v0.5.1
-        with:
-          version: v0.5.1
-
-      - name: Sign, generate manifest and verify all release assets
-        env:
-          OWFEED_SIGN_KEY: ${{ secrets.TELEMT_LUCI_SIGN_KEY }}
-          OWFEED_RELEASE_KEY: ${{ secrets.TELEMT_LUCI_USIGN_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "${OWFEED_SIGN_KEY:-}"
-          test -n "${OWFEED_RELEASE_KEY:-}"
-          owfeed sign
-          owfeed release --repo "$GITHUB_REPOSITORY" --tag "$RC_TAG"
-          for f in dist/*/*.apk dist/*/*.ipk dist/*/*.sig; do
-            [ -e "$f" ] || continue
-            mv "$f" dist/
-          done
-          n=0
-          for p in dist/*.apk dist/*.ipk; do
-            [ -e "$p" ] || continue
-            test -s "$p.sig"
-            owfeed verify-artifact --key keys/telemt-luci-release.pub --signature "$p.sig" "$p"
-            n=$((n+1))
-          done
-          test "$n" -eq 2
-          test -s dist/manifest.txt.sig
-          owfeed verify-artifact --key keys/telemt-luci-release.pub --signature dist/manifest.txt.sig dist/manifest.txt
-
-      - name: Publish LuCI test packages for Diagnostics
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          sed -n '/^## 3.5.17-r1/,/^## 3.5.16-r5/{ /^## 3.5.16-r5/d; p; }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "$RC_TAG" dist/*.apk dist/*.ipk dist/*.sig dist/manifest.txt \
-            --target "$RC_SHA" --draft --prerelease --latest=false \
-            --title "LuCI 3.5.17-r1 TEST — Diagnostics" \
-            --notes-file "$RUNNER_TEMP/notes.md"
-          gh release edit "$RC_TAG" --draft=false --prerelease --latest=false
-          gh release view "$RC_TAG" --json isDraft,isPrerelease,assets,url | tee /tmp/release.json
-          jq -e '.isPrerelease and (.isDraft | not) and ([.assets[] | select(.size > 0)] | length >= 6)' /tmp/release.json

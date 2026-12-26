@@ -34,7 +34,7 @@ sources -> build -> verify -> release
 
 - `sources` — Lua 5.1 syntax, JSON, shell, согласованность `version.txt` и `Makefile` (`tools/check-sources.sh`);
 - `build` — `tools/stage.sh`, `owfeed plan`, `owfeed check`, `owfeed build`, затем `tools/check-package.sh` смотрит внутрь собранного IPK;
-- `verify` — OpenWrt userspace через `owlab`: ставит собранный пакет на 25.12.5 (APK) и 24.10.8 (IPK) и проверяет файлы;
+- `verify` — OpenWrt userspace через `owlab`: ставит собранный пакет на 25.12.7 (APK) и 24.10.8 (IPK) и проверяет файлы;
 - `release` — только для тега, после успешных build+verify: reusable workflow owfeed подписывает пакеты и manifest и публикует GitHub Release.
 
 В build/verify секретов нет; они доступны только job `release`.
