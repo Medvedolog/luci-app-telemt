@@ -1,6 +1,6 @@
 -- -- ==============================================================================
 -- Telemt CBI Model (Configuration Binding Interface)
--- Version: 3.5.16-r4 TEST
+-- Version: 3.5.16-r5 TEST
 -- Changes from 3.3.31:
 --   - metrics_listen_addr / api_listen_addr (external metrics/API bind, default loopback)
 --   - client_mss (3.4.18) global TCP MSS clamp in [server]
@@ -519,7 +519,7 @@ if bin_path ~= "" then
 end
 
 m = Map("telemt", "Telegram Proxy (MTProto)",
-    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.16-r4 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
+    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.16-r5 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
 m.on_commit = function(self)
     sys.call(
         "logger -t telemt 'WebUI: Config saved. Dumping stats before procd reload...'; /etc/init.d/telemt run_save_stats 2>/dev/null")

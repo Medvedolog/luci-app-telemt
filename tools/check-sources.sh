@@ -55,7 +55,7 @@ grep -q 'telemt_web_link").format(host, base_path, secret, mode)' "$CONTROLLER"
 grep -q 'local marker = string.char(0x70)' "$WEB_LINK"
 grep -q 'entry({"admin", "services", "telemt", "web"}, cbi("telemt_web")).leaf = true' "$CONTROLLER"
 ! grep -q 'cbi("telemt_web"), _("WEB Proxy")' "$CONTROLLER" || fail 'internal WEB route must stay hidden from LuCI child navigation'
-grep -q '3.5.16-r4 TEST' "$USERS_LEGACY"
+grep -q '3.5.16-r5 TEST' "$USERS_LEGACY"
 grep -q 'debug_sideband = web:taboption("settings", Flag, "debug_sideband"' "$WEB_MODEL"
 grep -q 'debug_capture = web:taboption("settings", Flag, "debug_capture_lifecycle"' "$WEB_MODEL"
 grep -q 'debug_sideband.default = debug_sideband.disabled' "$WEB_MODEL"
