@@ -1,0 +1,18 @@
+const assert = require('assert');
+const src = require('fs').readFileSync('root/usr/lib/lua/luci/model/cbi/telemt_legacy.lua','utf8');
+const nodes = {diag_config_status:{}, diag_config_detail:{}};
+const ctx = {document:{getElementById:id=>nodes[id]}};
+require('vm').runInNewContext(src.slice(src.indexOf('function renderConfigState('),src.indexOf('function renderHealthGrid(')),ctx);
+const state={status:'different',desired:{route:'Direct',count:1},effective:{route:'SOCKS5',count:3},restart:'server.port'};
+const api={ok:true,data:{upstreams:[{route_kind:'socks5',healthy:true}]}};
+assert.strictEqual(ctx.computeEgress(api,null,state).type,'SOCKS5');
+api.data.upstreams[0].route_kind='direct';
+assert.strictEqual(ctx.computeEgress(api,null,state).type,'Direct');
+assert.strictEqual(ctx.computeEgress(null,null,state).type,'SOCKS5');
+assert.strictEqual(ctx.computeEgress(null,null,{desired:state.desired}).type,'Unknown');
+ctx.renderConfigState(state);
+assert.strictEqual(nodes.diag_config_status.textContent,'Restart required');
+assert(nodes.diag_config_detail.textContent.includes('Published: SOCKS5 × 3'));
+ctx.renderConfigState({status:'stale'});
+assert.strictEqual(nodes.diag_config_detail.textContent,'');
+console.log('Diagnostics checks passed');

@@ -31,7 +31,7 @@ local errors = {
     ["Invalid or unrestricted trusted range"] = "Trusted reverse proxies: use /1 to /32 for IPv4 or /1 to /128 for IPv6. /0 is not allowed.",
     ["CIDR contains host bits"] = "Trusted reverse proxies: use the network address for a subnet, or a single IP without a prefix.",
     ["Missing trusted proxy for listener family"] = "Add a trusted proxy for each IP family with incoming PROXY Protocol enabled.",
-    ["NO_VALIDATOR"] = "Listener validator unavailable. Install Telemt Core 3.5.16-r4 and ucode.",
+    ["NO_VALIDATOR"] = "Listener validator unavailable. Install Telemt Core 3.5.17-r1 and ucode.",
     ["NO_ADDRESSES"] = "Cannot read local addresses. Check ip addr show on the router."
 }
 local addresses = {

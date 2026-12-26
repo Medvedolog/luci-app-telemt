@@ -24,6 +24,7 @@ for f in \
     ./usr/lib/lua/luci/model/telemt_dc.lua \
     ./usr/lib/lua/luci/model/cbi/telemt_legacy.lua \
     ./usr/lib/lua/luci/model/telemt_listeners.lua \
+    ./usr/lib/lua/luci/model/telemt_state.lua \
     ./usr/lib/lua/luci/model/cbi/telemt_memory_budget.lua \
     ./usr/lib/lua/luci/model/cbi/telemt_users_web.lua \
     ./usr/lib/lua/luci/model/cbi/telemt_web.lua \

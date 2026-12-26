@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, telemt-3.5.6-web, hotfix/wan-44-r2, test/telemt-3.5.16-r3, test/telemt-3.5.16-r4, test/telemt-3.5.16-r5]
+    branches: [main, telemt-3.5.6-web, hotfix/wan-44-r2, test/telemt-3.5.16-r3, test/telemt-3.5.16-r4, test/telemt-3.5.17-r1]
     tags: ['[0-9]*', 'v[0-9]*']
   pull_request:
   workflow_dispatch:
@@ -143,14 +143,14 @@ jobs:
     with:
       tag: ${{ github.ref_name }}
 
-  publish-r5:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/test/telemt-3.5.16-r5'
+  publish-test:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test/telemt-3.5.17-r1'
     needs: [build, verify]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      RC_TAG: telemt-3.5.16-r5
+      RC_TAG: telemt-3.5.17-r1
       RC_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
@@ -160,7 +160,7 @@ jobs:
         with:
           name: owfeed-packages
           path: dist/
-      - run: test "$(cat dist/VERSION)" = '3.5.16-r5'
+      - run: test "$(cat dist/VERSION)" = '3.5.17-r1'
       - uses: owfeed/owfeed/setup@v0.5.1
         with:
           version: v0.5.1
@@ -190,16 +190,15 @@ jobs:
           test -s dist/manifest.txt.sig
           owfeed verify-artifact --key keys/telemt-luci-release.pub --signature dist/manifest.txt.sig dist/manifest.txt
 
-      - name: Publish LuCI test packages for issue 47
+      - name: Publish LuCI test packages for Diagnostics
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sed -n '/^## 3.5.16-r5/,/^## 3.5.16-r4/{ /^## 3.5.16-r4/d; p; }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          echo 'OpenWrt 25.12 — APK · OpenWrt 24.10 — IPK. Тестовый выпуск для [#47](https://github.com/Medvedolog/luci-app-telemt/issues/47).' >> "$RUNNER_TEMP/notes.md"
+          sed -n '/^## 3.5.17-r1/,/^## 3.5.16-r5/{ /^## 3.5.16-r5/d; p; }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           gh release create "$RC_TAG" dist/*.apk dist/*.ipk dist/*.sig dist/manifest.txt \
             --target "$RC_SHA" --draft --prerelease --latest=false \
-            --title "LuCI 3.5.16-r5 TEST — WEB Proxy Fixed / Auto (#47)" \
+            --title "LuCI 3.5.17-r1 TEST — Diagnostics" \
             --notes-file "$RUNNER_TEMP/notes.md"
           gh release edit "$RC_TAG" --draft=false --prerelease --latest=false
           gh release view "$RC_TAG" --json isDraft,isPrerelease,assets,url | tee /tmp/release.json

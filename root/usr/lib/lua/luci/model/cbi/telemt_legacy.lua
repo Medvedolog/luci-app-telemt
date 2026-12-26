@@ -1,6 +1,6 @@
 -- -- ==============================================================================
 -- Telemt CBI Model (Configuration Binding Interface)
--- Version: 3.5.16-r5 TEST
+-- Version: 3.5.17-r1 TEST
 -- Changes from 3.3.31:
 --   - metrics_listen_addr / api_listen_addr (external metrics/API bind, default loopback)
 --   - client_mss (3.4.18) global TCP MSS clamp in [server]
@@ -283,11 +283,12 @@ if http.formvalue("get_metrics") == "1" then
     -- Pass UCI config flags to JS for runtime_view computation
     local uci_use_mp = uci_cursor:get("telemt", "general", "use_middle_proxy") or "0"
     metrics = metrics .. "# telemt_uci_use_mp=" .. uci_use_mp .. "\n"
-    -- Pass upstream types for egress badge (API may not return type field)
+    -- Saved UCI selection for the report only. Runtime badges use the API.
     local up_types = {}
+    local cascades = uci_cursor:get("telemt", "general", "enable_upstreams") ~= "0"
     uci_cursor:foreach("telemt", "upstream", function(s)
         local en = s.enabled
-        if en ~= "0" then
+        if cascades and en ~= "0" then
             table.insert(up_types, s.type or "direct")
         end
     end)
@@ -343,6 +344,16 @@ if http.formvalue("get_metrics") == "1" then
     -- API (9091) — gate on (pid OR metrics available) AND ext_rt enabled
     local has_runtime = (pid ~= "" or prom_str ~= "")
     if has_runtime and ext_rt == "1" then
+        if http.formvalue("config_state") == "1" then
+            local ok, summary = pcall(function()
+                local json = require "luci.jsonc"
+                local state = require "luci.model.telemt_state"
+                local raw = http_get_local("http://127.0.0.1:" .. api_port .. "/v1/config/state", 2)
+                if #raw > 524288 then return nil end
+                return json.stringify(state.summary(json.parse(raw)))
+            end)
+            if ok and summary then metrics = "# telemt_config_state=" .. summary .. "\n" .. metrics end
+        end
         metrics = metrics .. "\n---TELEMT_API_JSON---\n"
         local api_json = http_get_local("http://127.0.0.1:" .. api_port .. "/v1/stats/minimal/all", 2)
         metrics = metrics .. ((api_json ~= "" and api_json) or "{}")
@@ -519,7 +530,7 @@ if bin_path ~= "" then
 end
 
 m = Map("telemt", "Telegram Proxy (MTProto)",
-    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.16-r5 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
+    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.17-r1 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
 m.on_commit = function(self)
     sys.call(
         "logger -t telemt 'WebUI: Config saved. Dumping stats before procd reload...'; /etc/init.d/telemt run_save_stats 2>/dev/null")
@@ -1092,6 +1103,12 @@ diag.default = [[
             <span style="color:#888;">Fetching Runtime Status...</span>
         </div>
 
+        <div id="diag_config" style="margin:0 0 16px;padding:12px;border:1px solid var(--border-color,#aaa);border-radius:6px;overflow-wrap:anywhere">
+            <strong>Configuration · TOML / runtime</strong>
+            <span class="badge badge-gray" id="diag_config_status">Checking…</span>
+            <div id="diag_config_detail" style="white-space:pre-line;line-height:1.6;margin-top:6px"></div>
+        </div>
+
         <!-- Live connections counter (updated from Prometheus on each poll) -->
         <div id="diag_live_conns" style="margin-bottom:12px; padding:8px 12px; background:rgba(0,160,0,0.05); border:1px solid rgba(0,160,0,0.15); border-radius:5px; font-size:0.95em; display:none;"></div>
 
@@ -1474,6 +1491,7 @@ function renderUpstreamBadges(upData) {
 }
 
 function setOfflineState() {
+    renderConfigState({status:'offline'});
     var sEl = document.getElementById('dash_status'); if(sEl) { sEl.innerText = 'STOPPED'; sEl.style.color = '#d9534f'; }
     var rEl = document.getElementById('dash_rss'); if(rEl) { rEl.innerText = '0 MB'; rEl.style.color = '#888'; }
     // Don't blank user stats — fetchMetrics renders grayed-out accumulated data per user.
@@ -1517,6 +1535,62 @@ function parseApiResponse(apiData) {
         };
     }
     return result;
+}
+
+// Published settings describe the process configuration, not a packet capture.
+function renderConfigState(state) {
+    var badge = document.getElementById('diag_config_status');
+    var detail = document.getElementById('diag_config_detail');
+    if (!badge || !detail) return;
+    var labels = {
+        match: ['ok','Published settings match'], different: ['warn','Changes pending'],
+        invalid: ['err','Invalid TOML'], stale: ['warn','Sample changed · retrying'],
+        offline: ['gray','Offline'], unavailable: ['gray','Comparison unavailable']
+    };
+    var label = labels[state.status] || labels.unavailable;
+    var lines = [];
+    function describe(v) {
+        if (!v) return 'Unknown';
+        var route = v.route ? v.route + ' × ' + v.count : 'Egress unknown';
+        return route + (typeof v.middle === 'boolean' ? ' · ME ' + (v.middle ? 'on' : 'off') : '');
+    }
+    if (state.desired || state.effective) {
+        lines.push('Saved TOML: ' + describe(state.desired));
+        lines.push('Published: ' + describe(state.effective));
+    }
+    if (state.pending) lines.push('Differences: ' + state.pending);
+    if (state.hot) lines.push('Automatic reload: ' + state.hot);
+    if (state.reload) lines.push('New generation: ' + state.reload);
+    if (state.restart) {
+        label = ['err','Restart required'];
+        lines.push('Process restart: ' + state.restart);
+    }
+    if (state.truncated) lines.push('Partial field list.');
+    if (label === labels.unavailable) lines.push('Check Control API and Core 3.5.17 or newer.');
+    badge.className = 'badge badge-' + label[0];
+    badge.textContent = label[1];
+    detail.textContent = lines.join('\n');
+}
+
+function computeEgress(upData, st, state) {
+    var data = upData && upData.ok && upData.data;
+    var rows = data && Array.isArray(data.upstreams) ? data.upstreams :
+        (st && Array.isArray(st.upstreams) ? st.upstreams : []);
+    var types = [], healthy = 0, missing = false;
+    rows.forEach(function(u) {
+        var kind = u && u.route_kind;
+        if (u && u.healthy === true) healthy++;
+        if (kind === 'direct' || kind === 'socks4' || kind === 'socks5' || kind === 'shadowsocks') {
+            if (types.indexOf(kind) < 0) types.push(kind);
+        } else missing = true;
+    });
+    var names = {direct:'Direct', socks4:'SOCKS4', socks5:'SOCKS5', shadowsocks:'Shadowsocks'};
+    var type = 'Unknown';
+    if (!missing && types.length) type = types.length > 1 ? 'Mixed' : names[types[0] ];
+    else if (state.effective && Object.prototype.hasOwnProperty.call(names, String(state.effective.route).toLowerCase()))
+        type = names[state.effective.route.toLowerCase()];
+    else if (state.effective && state.effective.route === 'Mixed') type = 'Mixed';
+    return {type:type, ok:healthy, total:rows.length};
 }
 
 function renderHealthGrid(apiData, promText, upData, upqData) {
@@ -1577,29 +1651,13 @@ function renderHealthGrid(apiData, promText, upData, upqData) {
     var st = parsed.stats;
     var apiOk = parsed.ok;
 
-    // Compute egress type from UCI upstream config (passed through metrics)
-    var _uciUseMp = promText.match(/# telemt_uci_use_mp=(\d)/);
-    var uciMpEnabled = _uciUseMp ? (_uciUseMp[1] === '1') : false;
-    var _uciUpTypes = promText.match(/# telemt_uci_upstream_types=([^\n]*)/);
-    var uciUpstreamTypes = _uciUpTypes ? _uciUpTypes[1].split(',').filter(function(t) { return t; }) : [];
-
-    function computeEgress(upData) {
-        // Primary source: UCI types (always available via metrics pass-through)
-        var total = uciUpstreamTypes.length;
-        if (total === 0) return { type: 'Direct', ok: 0, total: 0 };
-        var types = {};
-        uciUpstreamTypes.forEach(function(t) { types[t] = true; });
-        var keys = Object.keys(types);
-        var label = keys.length > 1 ? 'Mixed' : (keys[0] || 'direct');
-        // Normalize
-        if (label === 'socks5') label = 'SOCKS5';
-        else if (label === 'socks4') label = 'SOCKS4';
-        else if (label === 'direct') label = 'Direct';
-        // Get health from API if available
-        var ups = (upData && upData.ok && upData.data && Array.isArray(upData.data.upstreams)) ? upData.data.upstreams : [];
-        var healthy = ups.length > 0 ? ups.filter(function(u) { return u && u.healthy; }).length : total;
-        return { type: label, ok: healthy, total: Math.max(total, ups.length) };
+    var state = {status:'unavailable'};
+    var configLine = promText.match(/^# telemt_config_state=(.+)$/m);
+    if (configLine) {
+        try { state = JSON.parse(configLine[1]) || state; } catch (e) {}
     }
+    renderConfigState(state);
+    var publishedMp = state.effective && state.effective.middle === true;
 
     if (!apiOk || !rt) {
         var hasAnyProm = promText.indexOf('telemt_') > -1;
@@ -1630,13 +1688,13 @@ function renderHealthGrid(apiData, promText, upData, upqData) {
     var mode = rt.route_mode || 'direct';
     var _meWr = (st && st.me_writers && Array.isArray(st.me_writers.writers)) ? st.me_writers.writers : [];
     var _hasDegraded = _meWr.some(function(w){ return w && w.degraded; });
-    var egress = computeEgress(upData);
+    var egress = computeEgress(upData, st, state);
 
     // TG PATH badge
     var tgPath, tgPathCls;
     if (rt.me_runtime_ready) {
         tgPath = 'ME'; tgPathCls = 'badge-ok';
-    } else if (uciMpEnabled && !rt.me_runtime_ready) {
+    } else if (publishedMp && !rt.me_runtime_ready) {
         tgPath = 'Fallback'; tgPathCls = 'badge-warn';
     } else {
         // Transport mode is Direct-DC (TCP to DC, not Middle-End). But that does
@@ -1644,16 +1702,18 @@ function renderHealthGrid(apiData, promText, upData, upqData) {
         // configured upstream proxies. Only call it "Direct" when egress is
         // genuinely direct; otherwise name the actual egress so a non-expert
         // doesn't read "Direct-DC" as "no proxy".
-        if (egress.type === 'Direct') {
+        if (egress.type === 'Unknown') {
+            tgPath = 'Unknown'; tgPathCls = 'badge-gray';
+        } else if (egress.type === 'Direct') {
             tgPath = 'Direct'; tgPathCls = 'badge-info';
         } else {
-            tgPath = 'via ' + egress.type; tgPathCls = 'badge-ok';
+            tgPath = 'via ' + egress.type; tgPathCls = egress.total && !egress.ok ? 'badge-warn' : 'badge-info';
         }
     }
     var tgPathBadge = '<span class="badge ' + tgPathCls + '" title="How traffic reaches Telegram DCs. ME = Middle-End pool. Direct = TCP straight from the router (no upstream proxy). via SOCKS5/Mixed = TCP to DC but routed through your upstream proxy/VLESS. Fallback = ME configured but not ready.">TG Path: ' + tgPath + '</span>';
 
     // EGRESS badge
-    var egressCls = egress.type === 'Direct' ? 'badge-info' : 'badge-ok';
+    var egressCls = egress.type === 'Unknown' ? 'badge-gray' : egress.total && !egress.ok ? 'badge-warn' : 'badge-info';
     var egressBadge = '<span class="badge ' + egressCls + '" title="Outbound egress method from proxy to Internet. Direct = no upstream proxy, SOCKS4/5 = via upstream.">Egress: ' + egress.type + '</span>';
 
     // Accepting badge
@@ -1804,7 +1864,9 @@ function renderHealthGrid(apiData, promText, upData, upqData) {
         } else {
             // Mode B: Direct-DC path (possibly via upstream)
             var pathParts = [];
-            if (egress.type === 'Direct') {
+            if (egress.type === 'Unknown') {
+                pathParts.push('<b>TG Path:</b> Egress unknown');
+            } else if (egress.type === 'Direct') {
                 pathParts.push('<b>TG Path:</b> Direct (TCP straight from router, no upstream)');
             } else {
                 pathParts.push('<b>TG Path:</b> via ' + egress.type + ' upstream <span style="opacity:0.7;">(Direct-DC mode, routed through your proxy/VLESS)</span>');
@@ -1813,7 +1875,7 @@ function renderHealthGrid(apiData, promText, upData, upqData) {
                 pathParts.push('<b>Upstream:</b> ' + egress.ok + '/' + egress.total + ' healthy');
             }
             pathParts.push('<b>Connects:</b> ' + _upSuccesses + ' &nbsp;|&nbsp; <b>Fails:</b> ' + _upFails + (_upSuccessRate ? ' &nbsp;|&nbsp; <b>Success:</b> ' + _upSuccessRate : ''));
-            if (uciMpEnabled) {
+            if (publishedMp) {
                 pathParts.push('<span style="color:#d35400;">ME is configured but not ready. Traffic uses Direct-DC as fallback.</span>');
             }
             dDc.innerHTML = '<div style="color:inherit; padding:10px; line-height:1.8;">' + pathParts.join('<br>') + '</div>';
@@ -1832,7 +1894,9 @@ function fetchMetrics() {
     var signal = controller ? controller.signal : null;
     if (controller) { setTimeout(function() { controller.abort(); }, 8000); }
 
-    return fetch(lu_current_url.split('#')[0] + (lu_current_url.indexOf('?') > -1 ? '&' : '?') + 'get_metrics=1&_t=' + Date.now(), signal ? { signal: signal } : {})
+    var panel = document.getElementById('diag_config');
+    var inspect = panel && panel.getClientRects().length && !document.hidden;
+    return fetch(lu_current_url.split('#')[0] + (lu_current_url.indexOf('?') > -1 ? '&' : '?') + 'get_metrics=1' + (inspect ? '&config_state=1' : '') + '&_t=' + Date.now(), signal ? { signal: signal } : {})
     .then(r => {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.text();
@@ -2046,7 +2110,7 @@ function fetchMetrics() {
 
     }).catch(err => {
         window._telemtFetching = false;
-        if (err && err.name === 'AbortError') { console.warn('[Telemt] Metrics fetch timeout, skipping update'); return; }
+        if (err && err.name === 'AbortError') { renderConfigState({status:'stale'}); console.warn('[Telemt] Metrics fetch timeout, skipping update'); return; }
         setOfflineState();
         var sEl = document.getElementById('dash_status');
         if (sEl) { sEl.innerText = 'STOPPED / CONNECTION LOST'; sEl.style.color = '#d9534f'; }
@@ -2241,7 +2305,7 @@ function loadRuntimeInfo() {
         var upTypesMatch = promPart.match(/# telemt_uci_upstream_types=([^\n]*)/);
         out += '\n--- Config ---\n';
         out += 'ME enabled (UCI):    ' + (mpMatch ? (mpMatch[1] === '1' ? 'yes' : 'no') : 'unknown') + '\n';
-        out += 'Upstream types:      ' + (upTypesMatch ? (upTypesMatch[1] || 'none') : 'none') + '\n';
+        out += 'Upstream types (UCI): ' + (upTypesMatch ? (upTypesMatch[1] || 'none') : 'none') + '\n';
 
         // ME writers from Prometheus
         if (prom['telemt_me_writers_active_current'] > 0 || (mpMatch && mpMatch[1] === '1')) {
