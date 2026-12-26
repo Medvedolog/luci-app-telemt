@@ -225,11 +225,23 @@ carrier_candidates:value("https", "HTTPS")
 carrier_candidates.default = { "websocket-lanes", "websocket", "https-lanes" }
 carrier_candidates.rmempty = false
 carrier_candidates.description = _("Ordered negotiation list. Use only the four exact Telemt 3.5.6 carrier values; duplicates are rejected by the core generator.")
+
+-- DynamicList parses missing fields even when hidden. Preserve the saved
+-- Auto list in Fixed mode and let CBI handle validation in Auto (#47).
+local parse_candidates = carrier_candidates.parse
+function carrier_candidates.parse(self, section, novld)
+    local policy = carrier_policy:formvalue(section)
+        or carrier_policy:cfgvalue(section)
+        or carrier_policy.default
+    if policy == "fixed" then return end
+    return parse_candidates(self, section, novld)
+end
+
 function carrier_candidates.validate(self, value, section)
     if type(value) == "table" then
         local seen = {}
         if #value == 0 then return nil, _("Auto mode requires at least one carrier candidate") end
-        for _, item in ipairs(value) do
+        for index, item in ipairs(value) do
             item = trim(item)
             if not valid_carrier(item) then return nil, _("Invalid WEB carrier candidate") end
             if seen[item] then return nil, _("Duplicate WEB carrier candidate") end

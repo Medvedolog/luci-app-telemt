@@ -29,6 +29,7 @@ m="$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)"
 [ "$v" = "$m" ] || { echo "version.txt ($v) != Makefile PKG_VERSION ($m)" >&2; exit 1; }
 echo "version ok: $v"
 lua5.1 tools/test-web-links.lua
+lua5.1 tools/test-web-carriers.lua
 lua5.1 tools/test-listeners.lua
 
 # --- Menu, ownership and WEB payload contracts -------------------------------
