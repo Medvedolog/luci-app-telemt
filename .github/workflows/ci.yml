@@ -46,9 +46,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
-      - uses: owfeed/owfeed/setup@v0.5.1
+      - uses: owfeed/owfeed/setup@12e90d8ce1f6ff82b844bfbaf90f6c95c7380693 # v0.5.9
         with:
-          version: v0.5.1
+          version: v0.5.9
 
       - name: Reproducible package timestamp
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
@@ -57,6 +57,7 @@ jobs:
         run: ./tools/stage.sh
       - run: owfeed plan
       - run: owfeed check
+        timeout-minutes: 15
       - run: owfeed build
       - run: sh tools/check-package.sh
 
@@ -83,10 +84,10 @@ jobs:
           name: owfeed-packages
           path: dist/
 
-      - uses: owfeed/owfeed/setup@v0.5.1
+      - uses: owfeed/owfeed/setup@12e90d8ce1f6ff82b844bfbaf90f6c95c7380693 # v0.5.9
         if: needs.sources.outputs.reuse == 'true'
         with:
-          version: v0.5.1
+          version: v0.5.9
       - name: Verify the signed 3.5.17-r1 packages before installation
         if: needs.sources.outputs.reuse == 'true'
         env:
@@ -116,6 +117,7 @@ jobs:
             file /usr/lib/lua/luci/model/telemt_state.lua
             file /usr/lib/lua/luci/model/cbi/telemt.lua
             file /usr/lib/lua/luci/model/cbi/telemt_web.lua
+            file /www/luci-static/resources/telemt-qr.js
             file /usr/share/luci/menu.d/luci-app-telemt.json
             file /usr/share/rpcd/acl.d/luci-app-telemt.json
             exec test ! -e /etc/config/telemt
@@ -132,6 +134,7 @@ jobs:
             file /usr/lib/lua/luci/model/telemt_state.lua
             file /usr/lib/lua/luci/model/cbi/telemt.lua
             file /usr/lib/lua/luci/model/cbi/telemt_web.lua
+            file /www/luci-static/resources/telemt-qr.js
             file /usr/share/luci/menu.d/luci-app-telemt.json
             file /usr/share/rpcd/acl.d/luci-app-telemt.json
             exec test ! -e /etc/config/telemt
