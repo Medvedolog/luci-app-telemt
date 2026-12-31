@@ -1,0 +1,156 @@
+name: Publish signed LuCI 3.5.18-r1 TEST
+on:
+  push:
+    branches: [publish/telemt-3.5.18-r1]
+    paths: ['.github/workflows/publish-test-3518.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-telemt-rc-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify explicit RC request and exact successful CI
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=telemt-3.5.18-r1
+          sha=013bdf5c24e7aefae79a9c63aed23c2100d1bcf6
+          run=53040406805
+          head_sha="$(gh api 'repos/Medvedolog/luci-app-telemt/git/ref/heads/test/telemt-3.5.18-r1' --jq '.object.sha')"
+          test "$head_sha" = "$sha" || {
+            echo 'RC branch advanced; request must pin current tested head' >&2
+            exit 1
+          }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+            jq -e --arg sha "$sha" '.head_sha == $sha and .conclusion == "success" and .event == "push" and .head_branch == "test/telemt-3.5.18-r1"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          required=(
+            "Sources parse"
+            "Build native OpenWrt packages"
+            "Install on real OpenWrt userspace"
+          )
+          for name in "${required[@]}"; do
+            jq -e --arg name "$name" '[.jobs[] | select(.name == $name and .conclusion == "success")] | length == 1' "$RUNNER_TEMP/jobs.json" >/dev/null ||
+              { echo "Required CI job missing/failed: $name" >&2; exit 1; }
+          done
+          gh release view "$tag" --repo Medvedolog/telemt_owrt --json isPrerelease,isDraft |
+            jq -e '.isPrerelease == true and .isDraft == false' >/dev/null ||
+            { echo 'Matching signed core pre-release is not yet public' >&2; exit 1; }
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo 'RC tag already exists; refusing to overwrite' >&2
+            exit 1
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'RC Release already exists; refusing duplicate' >&2
+            exit 1
+          fi
+          test -s 'keys/telemt-luci-release.pub'
+          echo "RC_TAG=$tag" >> "$GITHUB_ENV"
+          echo "RC_SHA=$sha" >> "$GITHUB_ENV"
+          echo "RC_RUN_ID=$run" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: test/telemt-3.5.18-r1
+          path: rc-src
+          persist-credentials: false
+
+      - name: Download CI-built packages, not rebuilt release bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C rc-src rev-parse HEAD)" = "$RC_SHA"
+          test "$(cat rc-src/version.txt)" = '3.5.18'
+          mkdir -p rc-src/dist
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18361500180/zip" > "$RUNNER_TEMP/build.zip"
+          echo "8e2cc94e03f60d5f3a8ecf9c1626b6db851083744b4edcc4ef1a6203911ca680  $RUNNER_TEMP/build.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/build.zip" -d rc-src/dist
+          test "$(cat rc-src/dist/VERSION)" = '3.5.18-r1'
+          test "$(find rc-src/dist -type f \( -name '*.apk' -o -name '*.ipk' \) | wc -l)" -eq 2
+
+      - uses: owfeed/owfeed/setup@12e90d8ce1f6ff82b844bfbaf90f6c95c7380693 # v0.5.9
+        with:
+          version: v0.5.9
+
+      - name: Sign, generate manifest and verify all release assets
+        working-directory: rc-src
+        env:
+          OWFEED_SIGN_KEY: ${{ secrets.TELEMT_LUCI_SIGN_KEY }}
+          OWFEED_RELEASE_KEY: ${{ secrets.TELEMT_LUCI_USIGN_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${OWFEED_SIGN_KEY:-}"
+          test -n "${OWFEED_RELEASE_KEY:-}"
+          owfeed sign
+          owfeed release --repo "$GITHUB_REPOSITORY" --tag "$RC_TAG"
+          for f in dist/*/*.apk dist/*/*.ipk dist/*/*.sig; do
+            [ -e "$f" ] || continue
+            mv "$f" dist/
+          done
+          n=0
+          for p in dist/*.apk dist/*.ipk; do
+            [ -e "$p" ] || continue
+            test -s "$p.sig"
+            owfeed verify-artifact --key keys/telemt-luci-release.pub --signature "$p.sig" "$p"
+            n=$((n+1))
+          done
+          test "$n" -eq 2
+          test -s dist/manifest.txt.sig
+          owfeed verify-artifact --key keys/telemt-luci-release.pub --signature dist/manifest.txt.sig dist/manifest.txt
+
+      - name: Publish as Pre-release, without moving Latest
+        working-directory: rc-src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/rc-notes.md" <<'NOTES'
+          ## Telemt 3.5.18-r1 TEST · OpenWrt
+          
+          **Подписанный пререлиз для тестирования.** [Core](https://github.com/Medvedolog/telemt_owrt/releases/tag/telemt-3.5.18-r1) · [LuCI](https://github.com/Medvedolog/luci-app-telemt/releases/tag/telemt-3.5.18-r1) · [Upstream 3.5.18](https://github.com/telemt/telemt/releases/tag/3.5.18)
+          
+          Сохраните `/etc/config/telemt` и предыдущие пакеты для отката. Сначала установите Core под свою архитектуру, затем LuCI той же ревизии. Для OpenWrt 24.10 выбирайте IPK, для 25.12 — APK. Миграция UCI не требуется.
+          
+          LuCI для всех архитектур. Общее окно SVG QR, сохранение отключённого состояния каскадов, создание секрета при добавлении пользователя и очистка связанных WEB-профилей. Исправлены сведения о версии и подсказка для пустого списка Auto.
+          
+          Параметр `general.client_mss_prefix` можно оставить пустым. Допустимы `full`, `server-hello` и 1–65535 байт.
+          
+          ### Что проверить на роутере
+          
+          - Direct ↔ SOCKS5, отключение каскадов, HAProxy и реальные IP.
+          - Создание пользователя и WEB-профиля за один Save & Apply, удаление связанного пользователя, QR для WEB и MTProto.
+          - Перезапуск, квоты и сохранение пользователей. [Отчёты](https://github.com/Medvedolog/luci-app-telemt/issues) присылайте без секретов, токенов и адресов клиентов.
+          
+          **Signed test build.** Back up UCI and install matching Core and LuCI packages in that order. [CI run 53040406805](https://github.com/Medvedolog/luci-app-telemt/actions/runs/53040406805) passed package checks and installation on x86_64 OpenWrt 24.10.8 and 25.12.7. Router testing is still needed.
+          NOTES
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$RC_TAG" -f sha="$RC_SHA" >/dev/null
+          (cd dist && sha256sum *.apk *.ipk manifest.txt > SHA256SUMS)
+          assets=(dist/*.apk dist/*.ipk dist/*.sig dist/manifest.txt dist/SHA256SUMS)
+          gh release create "$RC_TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false \
+            --title "Telemt LuCI 3.5.18-r1 TEST (OpenWrt)" \
+            --notes-file "$RUNNER_TEMP/rc-notes.md"
+          gh release view "$RC_TAG" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' "${assets[@]##*/}" | sort | diff -u - "$RUNNER_TEMP/actual"
+          gh release edit "$RC_TAG" --repo "$GITHUB_REPOSITORY" \
+            --draft=false --prerelease --latest=false
+          gh release view "$RC_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isPrerelease,isDraft |
+            jq -e '.isPrerelease == true and .isDraft == false'
+          # Older gh versions do not expose "isLatest" in release view JSON.
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
+          test "$latest_tag" != "$RC_TAG"
+          echo "Published $RC_TAG prerelease, latest=$latest_tag"
+          cat "$RUNNER_TEMP/actual"
