@@ -98,9 +98,3 @@ owfeed plan && owfeed check && owfeed build
 ```
 
 `dist/` — build output, в git не коммитится. `owfeed.lock` коммитится; обновлять: `owfeed lock --update`.
-
-### 3.5.18-r1 TEST
-
-Для упаковки APK используется инструмент из SDK 25.12.5, как при сборке 3.5.17-r1. Установку новых пакетов проверяем на OpenWrt 25.12.7 и 24.10.8. Версия SDK и версия тестовой системы задаются отдельно.
-
-The APK packaging tool comes from SDK 25.12.5. The install matrix stays on 25.12.7 and 24.10.8.

@@ -82,5 +82,5 @@ releases:
         - riscv64_generic
         - x86_64
 toolchain:
-    sdk-release: 25.12.5
+    sdk-release: 25.12.7
     apk-tools: ""
