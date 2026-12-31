@@ -156,6 +156,7 @@ local topnav = m:section(SimpleSection)
 local topnav_value = topnav:option(DummyValue, "_top_navigation")
 topnav_value.rawhtml = true
 topnav_value.default = string.format([[
+<script src="/luci-static/resources/telemt-qr.js?v=3518r1"></script>
 <ul class="cbi-tabmenu telemt-main-tabs">
   <li class="cbi-tab-disabled"><a href="%s">General Settings</a></li>
   <li class="cbi-tab"><a href="javascript:void(0)">WEB Proxy</a></li>
@@ -243,6 +244,7 @@ function carrier_candidates.validate(self, value, section)
         if #value == 0 then return nil, _("Auto mode requires at least one carrier candidate") end
         for index, item in ipairs(value) do
             item = trim(item)
+            if #value == 1 and item == "" then return nil, _("Auto mode requires at least one carrier candidate") end
             if not valid_carrier(item) then return nil, _("Invalid WEB carrier candidate") end
             if seen[item] then return nil, _("Duplicate WEB carrier candidate") end
             seen[item] = true
@@ -250,6 +252,7 @@ function carrier_candidates.validate(self, value, section)
         return value
     end
     value = trim(value)
+    if value == "" then return nil, _("Auto mode requires at least one carrier candidate") end
     if valid_carrier(value) then return value end
     return nil, _("Invalid WEB carrier candidate")
 end
@@ -588,7 +591,7 @@ function lv.cfgvalue()
   <td>%s</td>
   <td>%s</td>
   <td style="max-width:520px;word-break:break-all"><a href="%s"><code>%s</code></a></td>
-  <td><details><summary>QR</summary><img src="%s" alt="WEB Proxy QR" style="width:160px;height:160px;image-rendering:auto;margin-top:6px"></details></td>
+  <td><button type="button" class="cbi-button cbi-button-neutral" data-telemt-qr="%s">QR</button></td>
 </tr>]],
             html_escape(item.host),
             html_escape(item.user),

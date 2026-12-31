@@ -9,7 +9,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-telemt
-PKG_VERSION:=3.5.17
+PKG_VERSION:=3.5.18
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Medvedolog

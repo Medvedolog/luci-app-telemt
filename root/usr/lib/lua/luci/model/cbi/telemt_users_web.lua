@@ -80,6 +80,24 @@ end
 function M.attach(m)
     if not m then return m end
 
+    -- Capture only users that existed when this form was loaded. The
+    -- before-save pass also covers removal through Map:del (#55).
+    local known = {}
+    m.uci:foreach("telemt", "user", function(u) known[u[".name"]] = true end)
+    local previous = m.on_before_save
+    function m.on_before_save(self)
+        if previous then previous(self) end
+        local doomed = {}
+        self.uci:foreach("telemt", "web_profile", function(p)
+            if known[p.user] and self.uci:get("telemt", p.user) ~= "user" then
+                doomed[#doomed+1] = p[".name"]
+            end
+        end)
+        for _, sid in ipairs(doomed) do
+            assert(self.uci:delete("telemt", sid), "Cannot remove WEB binding")
+        end
+    end
+
     local user_section = nil
     for _, child in ipairs(m.children or {}) do
         if child.sectiontype == "user" then user_section = child; break end
@@ -94,7 +112,7 @@ function M.attach(m)
                     doomed[#doomed + 1] = p[".name"]
                 end
             end)
-            for _, sid in ipairs(doomed) do self.map.uci:delete("telemt", sid) end
+            for _, sid in ipairs(doomed) do assert(self.map.uci:delete("telemt", sid), "Cannot remove WEB binding") end
             if #doomed > 0 then
                 sys.call(string.format("logger -t telemt %q", "WebUI: deleting user " .. tostring(section) .. " with " .. #doomed .. " WEB binding(s)"))
             end
@@ -107,7 +125,7 @@ function M.attach(m)
     local data_js = web_data_js(data)
     local qr_base = dsp.build_url("admin", "services", "telemt", "web_qr")
 
-    local html = [[
+    local html = [[<script src="/luci-static/resources/telemt-qr.js?v=3518r1"></script>
 <style>
 .telemt-web-user-box { margin-top:6px; padding-top:6px; border-top:1px dashed rgba(128,128,128,.25); font-size:11px; }
 .telemt-web-user-summary { display:flex; align-items:center; gap:5px; cursor:pointer; user-select:none; }
@@ -250,7 +268,7 @@ function M.attach(m)
                     var inp=document.createElement('input'); inp.type='text'; inp.readOnly=true; inp.className='telemt-web-link-out'; inp.value=p.link; inp.addEventListener('click',function(){this.select();}); pr.appendChild(inp);
                     var actions=document.createElement('div'); actions.className='telemt-web-link-actions';
                     var cp=document.createElement('input'); cp.type='button'; cp.className='cbi-button cbi-button-action'; cp.value='Copy WEB'; cp.addEventListener('click',function(){copyText(p.link,cp);}); actions.appendChild(cp);
-                    var qr=document.createElement('input'); qr.type='button'; qr.className='cbi-button cbi-button-neutral'; qr.value='QR'; qr.addEventListener('click',function(){window.open(qrBase + '?profile=' + encodeURIComponent(p.section),'_blank','noopener');}); actions.appendChild(qr); pr.appendChild(actions);
+                    var qr=document.createElement('input'); qr.type='button'; qr.className='cbi-button cbi-button-neutral'; qr.value='QR'; qr.addEventListener('click',function(){window.telemtQR(qrBase + '?profile=' + encodeURIComponent(p.section));}); actions.appendChild(qr); pr.appendChild(actions);
                 } else {
                     var off=document.createElement('div'); off.style.opacity='.6'; off.textContent=p.enabled ? 'WEB binding is not active/valid yet' : 'WEB profile disabled'; pr.appendChild(off);
                 }

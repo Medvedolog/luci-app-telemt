@@ -3,9 +3,9 @@
 <br>
 
 <blockquote>
-<p><b>🧪 Актуальный тестовый выпуск / Latest test release: Telemt 3.5.16 RC1 (<code>3.5.16-r1</code>)</b></p>
-<p>Подписанные <b>IPK для OpenWrt 24.10</b> и <b>APK для OpenWrt 25.12</b>: <a href="https://github.com/Medvedolog/telemt_owrt/releases/tag/3.5.16-rc1">Core</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/releases/tag/3.5.16-rc1">LuCI</a>. <b>GitHub Latest — тестовый RC1, не стабильная версия.</b> Обновлён upstream-движок (ME, WEB, SOCKS и relay); UCI остаётся источником конфигурации, расширенные WEB-функции не включаются по умолчанию. Перед установкой сохраните <code>/etc/config/telemt</code> и возможность отката. Проверяйте Direct/ME/WEB, полный restart, WAN/DNS recovery, CPU/RAM и сохранность пользователей/квот на реальных роутерах.</p>
-<p><small>RC1 is tagged Latest for easy access, but remains an experimental test build pending real-router acceptance. Configuration: UCI → generated TOML → procd. <a href="https://github.com/Medvedolog/luci-app-telemt/issues/29">Отчёты тестеров / Test reports</a> (без секретов). История изменений: <a href="https://github.com/Medvedolog/telemt_owrt/releases">Core Releases</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/releases">LuCI Releases</a>.</small></p>
+<p><b>3.5.18-r1 TEST · <a href="https://github.com/Medvedolog/telemt_owrt/tree/test/telemt-3.5.18-r1">Core</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/tree/test/telemt-3.5.18-r1">LuCI</a></b></p>
+<p>Тестовая ветка. Установите Core и LuCI одной ревизии. Сохраните /etc/config/telemt перед обновлением. Миграция UCI не требуется. Пустое поле Client MSS prefix сохраняет прежнее поведение. Допустимы full, server-hello и число байтов от 1 до 65535. Проверьте адрес доверенного HAProxy и работу WEB после обновления.</p>
+<p>Test branch for OpenWrt 24.10 (IPK) and 25.12 (APK). Back up /etc/config/telemt and install matching Core and LuCI builds. Leave general.client_mss_prefix empty for the upstream default or use full, server-hello or 1–65535 bytes. Verify HAProxy trust settings and WEB access after upgrading.</p>
 </blockquote>
 
 <table width="100%">
@@ -33,7 +33,7 @@
       <ul><li><b>Сеть:</b> Белый уличный статический или динамический IP адрес
         <li><b>ОС:</b> Подписанные пакеты RC1: OpenWrt 24.10 (IPK) и 25.12 (APK)</li>
         <li><b>Зависимости:</b> <code>luci-base</code>, <code>luci-compat</code>, <code>ca-bundle</code>, <code>qrencode</code>, <code>curl</code> (для QR-кодов)</li>
-        <li><b>Движок:</b> бинарный файл <code>telemt</code> <b>версии 3.5.16 (RC1)</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Скачать telemt ядро</a>).</li>
+        <li><b>Движок:</b> бинарный файл <code>telemt</code> <b>версии 3.5.18 (TEST)</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Скачать telemt ядро</a>).</li>
       </ul>
       <b>Ключевые возможности:</b>
       <ul>
@@ -68,7 +68,7 @@
       <ul>
         <li><b>OS:</b> Signed RC1 packages: OpenWrt 24.10 (IPK) and 25.12 (APK)</li>
         <li><b>Dependencies:</b> <code>luci-base</code>, <code>luci-compat</code>, <code>ca-bundle</code>, <code>qrencode</code>, <code>curl</code> (for QR generation)</li>
-        <li><b>Engine:</b> <code>telemt</code> binary <b>version 3.5.16 (RC1)</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Download core</a>).</li>
+        <li><b>Engine:</b> <code>telemt</code> binary <b>version 3.5.18 (TEST)</b> (<a href="https://github.com/Medvedolog/telemt_owrt/releases">Download core</a>).</li>
       </ul>
       <b>Key Features:</b>
       <ul>
@@ -96,13 +96,13 @@
 **Для OpenWrt 24.10 (через opkg):**
 ```bash
 opkg update
-opkg install ./luci-app-telemt_3.5.16-r1_all.ipk
+opkg install ./luci-app-telemt_3.5.18-r1_all.ipk
 ```
 
 **Для OpenWrt 25.12 (через apk):**
 ```bash
 apk update
-apk add --allow-untrusted ./luci-app-telemt-3.5.16-r1.apk
+apk add --allow-untrusted ./luci-app-telemt-3.5.18-r1.apk
 ```
 
 <br>

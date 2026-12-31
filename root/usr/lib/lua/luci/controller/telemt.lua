@@ -156,10 +156,9 @@ function web_qr()
         http.write("WEB link parameters are invalid\n")
         return
     end
-    -- host and secret are strictly validated above; %q additionally quotes the
-    -- complete fixed-format argument for the shell invoked by luci.sys.exec().
-    local png = sys.exec(string.format("qrencode -t PNG -o - %q 2>/dev/null", link)) or ""
-    if png == "" then
+    -- OpenWrt qrencode can lack PNG support even when it exits successfully.
+    local svg = sys.exec(string.format("qrencode -t SVG -s 4 -m 4 -o - %s 2>/dev/null", require("luci.util").shellquote(link))) or ""
+    if not svg:find("<svg", 1, true) or not svg:find("</svg>", 1, true) then
         http.status(500, "QR Generation Failed")
         http.prepare_content("text/plain")
         http.write("qrencode failed\n")
@@ -168,8 +167,8 @@ function web_qr()
 
     http.header("Cache-Control", "no-store")
     http.header("Pragma", "no-cache")
-    http.prepare_content("image/png")
-    http.write(png)
+    http.prepare_content("image/svg+xml")
+    http.write(svg)
 end
 
 -- Fixed-action WEB lifecycle controller. The API process fence is always read

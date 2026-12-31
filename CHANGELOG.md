@@ -2,6 +2,11 @@
 
 Версия пакета / package version: `X.Y.Z-rN` (`X.Y.Z` — версия LuCI-приложения, совпадает с версией ядра `telemt`, которое оно поддерживает; `rN` — ревизия упаковки).
 
+## 3.5.18-r1 — TEST BUILD
+
+- Настройка MSS, сохранение отключённых каскадов, SVG для WEB QR и обработка связанных WEB-профилей. Требуется проверка на роутере.
+- Optional server.client_mss_prefix. Existing configurations retain their defaults. Check HAProxy, Direct ↔ SOCKS5, WEB and user quotas on the router.
+
 ## 3.5.17-r1 — TEST BUILD
 
 - Для [Telemt Core 3.5.17-r1 TEST](https://github.com/Medvedolog/telemt_owrt/releases/tag/telemt-3.5.17-r1). Перед обновлением сохраните /etc/config/telemt. При выключенном Enable All Cascades ядро использует Direct.

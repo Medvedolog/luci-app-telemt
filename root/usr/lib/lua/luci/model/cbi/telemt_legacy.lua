@@ -1,6 +1,6 @@
 -- -- ==============================================================================
 -- Telemt CBI Model (Configuration Binding Interface)
--- Version: 3.5.17-r1 TEST
+-- Version: 3.5.18-r1 TEST
 -- Changes from 3.3.31:
 --   - metrics_listen_addr / api_listen_addr (external metrics/API bind, default loopback)
 --   - client_mss (3.4.18) global TCP MSS clamp in [server]
@@ -411,7 +411,8 @@ if http.formvalue("get_qr") == "1" then
     if not has_cmd("qrencode") then
         http.prepare_content("text/plain"); pcall(function() http.write("error: qrencode_missing") end); end_ajax(); return
     end
-    local cmd = string.format("qrencode -t SVG -s 4 -m 1 -o - %q 2>/dev/null", link)
+    http.header("Cache-Control", "no-store")
+    local cmd = string.format("qrencode -t SVG -s 4 -m 4 -o - %q 2>/dev/null", link)
     http.prepare_content("image/svg+xml"); pcall(function() http.write(sys.exec(cmd)) end); end_ajax(); return
 end
 
@@ -530,7 +531,7 @@ if bin_path ~= "" then
 end
 
 m = Map("telemt", "Telegram Proxy (MTProto)",
-    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.17-r1 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
+    [[Multi-user proxy server based on <a href="https://github.com/telemt/telemt" target="_blank" style="text-decoration:none; color:inherit; font-weight:bold; border-bottom: 1px dotted currentColor;">telemt</a>.<br><b>LuCI App Version: <a href="https://github.com/Medvedolog/luci-app-telemt" target="_blank" style="text-decoration:none; color:inherit; border-bottom: 1px dotted currentColor;">3.5.18-r1 TEST</a></b> | <span style='color:#d35400; font-weight:bold;'>WEB requires telemt v3.5.8+</span>]])
 m.on_commit = function(self)
     sys.call(
         "logger -t telemt 'WebUI: Config saved. Dumping stats before procd reload...'; /etc/init.d/telemt run_save_stats 2>/dev/null")
@@ -692,6 +693,7 @@ local up_anchor = s:taboption("upstreams", DummyValue, "_up_anchor", ""); up_anc
 local up_master = s:taboption("upstreams", Flag, "enable_upstreams",
     "Enable All Cascades" .. tip("Master switch for Upstream Proxies. Disabling this falls back to Direct.")); up_master.default =
 "1"
+up_master.rmempty = false
 
 s_up = m:section(TypedSection, "upstream", "Upstreams (Cascades)",
     "Chain your outgoing Telegram traffic through other servers to bypass ISP DPI.<br><span style='color:#555;'><b>Note:</b> If no upstreams are enabled, the proxy will gracefully fallback to <b>Direct Connection</b>.</span>")
@@ -880,6 +882,17 @@ cmss:value("tspu", "tspu (92)")
 cmss:value("extreme-low", "extreme-low (88)")
 cmss:value("2in8", "2in8 (256)")
 cmss.default = ""
+do
+    local prefix = s:taboption("advanced", Value, "client_mss_prefix", "Client MSS prefix")
+    prefix.placeholder = "Default"
+    prefix.description = "Telemt 3.5.18+. Leave empty for default, or enter full, server-hello or 1–65535 bytes."
+    function prefix.validate(self, value)
+        local v = (value or ""):lower():match("^%s*(.-)%s*$")
+        if v == "" or v == "full" or v == "server-hello" then return v end
+        if #v <= 5 and v:match("^%d+$") and tonumber(v) >= 1 and tonumber(v) <= 65535 then return v end
+        return nil, "Use full, server-hello or 1–65535 bytes."
+    end
+end
 local aip = s:taboption("advanced", Value, "announce_ip",
     "Announce Address" .. tip("Optional. Public IP or Domain for tg:// links. Overrides 'External IP' if set.")); aip.datatype =
 "string"; aip.validate = validate_ip_domain
@@ -1195,8 +1208,22 @@ local myip_u = s:taboption("users", DummyValue, "_ip_display",
 s2 = m:section(TypedSection, "user", "")
 s2.template = "cbi/tblsection"; s2.addremove = true; s2.anonymous = false
 s2.create = function(self, section)
-    if not section or not section:match("^[A-Za-z0-9_]+$") or #section > 15 then return nil end; sys.call(string.format(
-        "logger -t telemt 'WebUI: Added new user -> %s'", section)); return TypedSection.create(self, section)
+    if not section or not section:match("^[A-Za-z0-9_]+$") or #section > 15 then return nil end
+    if self.map.uci:get("telemt", section) then return nil end
+    -- CBI creates the section after parsing existing rows. Seed its shared
+    -- secret now, before the next request can bind a WEB profile (#56).
+    local f = io.open("/dev/urandom", "rb")
+    local bytes = f and f:read(16)
+    if f then f:close() end
+    if not bytes or #bytes ~= 16 then self.map.save = false; return nil end
+    local secret = bytes:gsub(".", function(c) return string.format("%02x", c:byte()) end)
+    local created = TypedSection.create(self, section)
+    if created and not self.map:set(section, "secret", secret) then
+        self.map:del(section)
+        self.map.save = false
+        return nil
+    end
+    return created
 end
 s2.remove = function(self, section)
     sys.call(string.format("logger -t telemt 'WebUI: Deleted user -> %s'", section)); return TypedSection.remove(self,
@@ -2401,7 +2428,14 @@ function copyLogContent(btn) {
 function updateFWStatus() { if (!document.getElementById('cbi-telemt-general')) return; var fwSpan = document.getElementById('fw_status_span'); if (!fwSpan) return; fetch(lu_current_url.split('#')[0] + (lu_current_url.indexOf('?') > -1 ? '&' : '?') + 'get_fw_status=1&_t=' + Date.now()).then(r => r.text()).then(txt => { txt = cleanResponse(txt); if(txt.indexOf('WAN auto-rule') > -1 || txt.indexOf('UNKNOWN') > -1 || txt.indexOf('STOPPED') > -1) fwSpan.innerHTML = txt; }).catch(()=>{}); }
 
 function closeModals() { document.querySelectorAll('.qr-modal-overlay').forEach(function(m) { m.classList.remove('active'); }); document.body.classList.remove('qr-modal-open'); }
-function showQRModal(link) { if (!link || link.indexOf('Error') === 0) return; var overlay = document.getElementById('qr-modal'); if (!overlay) { overlay = document.createElement('div'); overlay.id = 'qr-modal'; overlay.className = 'qr-modal-overlay'; var content = document.createElement('div'); content.className = 'custom-modal-content'; var body = document.createElement('div'); body.id = 'qr-modal-body'; content.appendChild(body); var clsBtn = document.createElement('button'); clsBtn.className = 'cbi-button cbi-button-reset'; clsBtn.style.cssText = 'margin-top:15px; width:100%;'; clsBtn.innerText = 'Close'; clsBtn.addEventListener('click', closeModals); content.appendChild(clsBtn); overlay.appendChild(content); document.body.appendChild(overlay); overlay.addEventListener('click', function(e) { if (e.target === overlay) closeModals(); }); } var body = document.getElementById('qr-modal-body'); body.innerHTML = 'Generating...'; overlay.classList.add('active'); document.body.classList.add('qr-modal-open'); fetch(lu_current_url.split('#')[0] + (lu_current_url.indexOf('?') > -1 ? '&' : '?') + 'get_qr=1&link=' + encodeURIComponent(link) + '&_t=' + Date.now()).then(r => r.text()).then(txt => { txt = cleanResponse(txt); if (txt.indexOf('error: qrencode_missing') > -1) body.innerHTML = '<div style="color:#d9534f; font-weight:bold; margin-bottom:10px;">Install qrencode</div>'; else if (txt.indexOf('error: invalid_link') > -1) body.innerHTML = '<div style="color:#d9534f; font-weight:bold;">Invalid Link Format</div>'; else { var svgMatch = txt.match(/<svg[\s\S]*?<\/svg>/i); body.innerHTML = svgMatch ? svgMatch[0] : 'Error'; } }).catch(() => { body.innerHTML = 'Connection error.'; }); }
+function showQRModal(link) {
+    if (!link || link.indexOf('tg://proxy?') !== 0) return;
+    const url = new URL(lu_current_url, location.href);
+    url.hash = '';
+    url.searchParams.set('get_qr', '1');
+    url.searchParams.set('link', link);
+    window.telemtQR(url.href);
+}
 
 function doExportStats() { if (!window._telemtLastStats) { alert("Live stats not loaded yet. Wait a few seconds."); return; } logAction("Exporting Live Stats to CSV"); var csv = "username,total_dl_bytes,total_ul_bytes,active_connections\n"; var grandTx = 0, grandRx = 0, grandConns = 0; for (var u in window._telemtLastStats) { if (window._telemtLastStats.hasOwnProperty(u)) { var s = window._telemtLastStats[u]; var tx = (s.live_tx || 0) + (s.acc_tx || 0); var rx = (s.live_rx || 0) + (s.acc_rx || 0); var c = (s.conns || 0); csv += u + "," + tx + "," + rx + "," + c + "\n"; grandTx += tx; grandRx += rx; grandConns += c; } } csv += "TOTAL_ALL_USERS," + grandTx + "," + grandRx + "," + grandConns + "\n"; var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' }); var link = document.createElement("a"); link.setAttribute("href", URL.createObjectURL(blob)); link.setAttribute("download", "telemt_traffic_stats.csv"); link.style.visibility = 'hidden'; document.body.appendChild(link); link.click(); document.body.removeChild(link); }
 function doExportCSV() { logAction("Exporting Users to CSV"); var blob = new Blob(["]] ..
@@ -2571,7 +2605,7 @@ function injectUI() {
             var bD = document.createElement('input'); bD.type = 'button'; bD.className = 'cbi-button cbi-button-reset telemt-btn-cross'; bD.title = 'Reset value'; bD.value = ' '; bD.addEventListener('click', function(){ ni.value = ''; ni.dispatchEvent(new Event('change', {bubbles:true})); }); wrapper.appendChild(bD);
         });
 
-        if(linkWrap) { var btnGrp = document.createElement('div'); btnGrp.className = 'link-btn-group'; var bC = document.createElement('input'); bC.type = 'button'; bC.className = 'cbi-button cbi-button-action btn-copy-custom'; bC.value = 'Copy'; bC.addEventListener('click', function(){ copyProxyLink(this); }); btnGrp.appendChild(bC); var bQ = document.createElement('input'); bQ.type = 'button'; bQ.className = 'cbi-button cbi-button-neural btn-qr-custom'; bQ.value = 'QR'; bQ.addEventListener('click', function(){ showQRModal(linkWrap.querySelector('.user-link-out').value); }); btnGrp.appendChild(bQ); linkWrap.appendChild(btnGrp); }
+        if(linkWrap) { var btnGrp = document.createElement('div'); btnGrp.className = 'link-btn-group'; var bC = document.createElement('input'); bC.type = 'button'; bC.className = 'cbi-button cbi-button-action btn-copy-custom'; bC.value = 'Copy'; bC.addEventListener('click', function(){ copyProxyLink(this); }); btnGrp.appendChild(bC); var bQ = document.createElement('input'); bQ.type = 'button'; bQ.className = 'cbi-button cbi-button-neutral btn-qr-custom'; bQ.value = 'QR'; bQ.addEventListener('click', function(){ showQRModal(linkWrap.querySelector('.user-link-out').value); }); btnGrp.appendChild(bQ); linkWrap.appendChild(btnGrp); }
     });
 }
 
