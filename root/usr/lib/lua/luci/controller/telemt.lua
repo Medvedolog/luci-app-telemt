@@ -45,7 +45,7 @@ function web_frontend_action()
     end
 
     local act = http.formvalue("action") or ""
-    if act ~= "check" and act ~= "apply" and act ~= "restore" then
+    if act ~= "check" and act ~= "apply" and act ~= "restore" and act ~= "render" and act ~= "takeover" then
         http.status(400, "Bad Request")
         http.prepare_content("text/plain")
         http.write("Unsupported action\n")
@@ -60,7 +60,7 @@ function web_frontend_action()
         nginx = "/usr/libexec/telemt-web-nginx"
     }
     local helper = helpers[frontend]
-    if not helper then
+    if not helper or ((act == "render" or act == "takeover") and frontend ~= "haproxy") then
         http.status(409, "No Managed Frontend")
         http.prepare_content("text/plain")
         http.write("Saved TLS frontend is external; no managed action is available\n")

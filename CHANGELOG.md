@@ -2,6 +2,11 @@
 
 Версия пакета / package version: `X.Y.Z-rN` (`X.Y.Z` — версия LuCI-приложения, совпадает с версией ядра `telemt`, которое оно поддерживает; `rN` — ревизия упаковки).
 
+## 3.5.18-r2 — TEST BUILD
+
+- HAProxy на общем TCP/443 для FakeTLS и WEB с разными SNI. Перед включением сохраните UCI и haproxy.cfg. Используйте Core и LuCI r2 вместе.
+- Optional shared TCP/443 with PROXY v1/v2, local HTTPS routes, preview and diagnostics. External stays the default. Keep backups before enabling management.
+
 ## 3.5.18-r1 — TEST BUILD
 
 - Настройка MSS, сохранение отключённых каскадов, SVG для WEB QR и обработка связанных WEB-профилей. Требуется проверка на роутере.

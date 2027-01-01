@@ -3,9 +3,10 @@
 <br>
 
 <blockquote>
-<p><b>3.5.18-r1 TEST · <a href="https://github.com/Medvedolog/telemt_owrt/tree/test/telemt-3.5.18-r1">Core</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/tree/test/telemt-3.5.18-r1">LuCI</a></b></p>
+<p><b>3.5.18-r2 TEST · <a href="https://github.com/Medvedolog/telemt_owrt/tree/test/telemt-3.5.18-r2">Core</a> · <a href="https://github.com/Medvedolog/luci-app-telemt/tree/test/telemt-3.5.18-r2">LuCI</a></b></p>
 <p>Тестовая ветка. Установите Core и LuCI одной ревизии. Сохраните /etc/config/telemt перед обновлением. Миграция UCI не требуется. Пустое поле Client MSS prefix сохраняет прежнее поведение. Допустимы full, server-hello и число байтов от 1 до 65535. Проверьте адрес доверенного HAProxy и работу WEB после обновления.</p>
 <p>Test branch for OpenWrt 24.10 (IPK) and 25.12 (APK). Back up /etc/config/telemt and install matching Core and LuCI builds. Leave general.client_mss_prefix empty for the upstream default or use full, server-hello or 1–65535 bytes. Verify HAProxy trust settings and WEB access after upgrading.</p>
+<p><b>Reverse Proxy · Shared 443</b> — <a href="https://github.com/Medvedolog/telemt_owrt/blob/test/telemt-3.5.18-r2/docs/Shared-443.md">Настройка и откат / Setup and rollback</a>. Для своего haproxy.cfg оставьте External. Keep External for an existing custom HAProxy configuration.</p>
 </blockquote>
 
 <table width="100%">
@@ -96,13 +97,13 @@
 **Для OpenWrt 24.10 (через opkg):**
 ```bash
 opkg update
-opkg install ./luci-app-telemt_3.5.18-r1_all.ipk
+opkg install ./luci-app-telemt_3.5.18-r2_all.ipk
 ```
 
 **Для OpenWrt 25.12 (через apk):**
 ```bash
 apk update
-apk add --allow-untrusted ./luci-app-telemt-3.5.18-r1.apk
+apk add --allow-untrusted ./luci-app-telemt-3.5.18-r2.apk
 ```
 
 <br>
